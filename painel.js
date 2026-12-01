@@ -1,5 +1,4 @@
-/* Editor visual local para gestao-dados.js.
-   Esta página NÃO possui permissão de escrita; somente uma conta GitHub autorizada pode publicar. */
+/* Editor visual do Instituto. Publicações autorizadas pela API PHP na própria hospedagem. */
 (()=>{
 'use strict';
 const $=id=>document.getElementById(id);
