@@ -5,9 +5,10 @@
  <meta name="viewport" content="width=device-width, initial-scale=1">
  <meta name="robots" content="noindex,nofollow,noarchive">
  <meta name="theme-color" content="#262a82">
- <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
  <title>Painel do Desenvolvedor • Essa Vaga É Minha!</title>
- <script src="./painel-auth.js?v=1"></script>
+ <script src="./painel-api.js?v=1"></script>
+ <script src="./painel-auth.js?v=2"></script>
  <link rel="icon" href="./icon-192.png" type="image/png">
  <link rel="stylesheet" href="./painel.css?v=7">
 </head>
@@ -15,11 +16,11 @@
  <header class="topbar">
    <a href="./" class="brand" aria-label="Voltar ao aplicativo"><img src="./assets/essa-vaga-logo.png" alt="Essa Vaga É Minha!"></a>
    <div><span class="top-kicker">GESTÃO DE CONTEÚDO</span><h1>Painel do Desenvolvedor</h1><p>Calendário, Olimpíadas, notas de corte, novidades e Banco de Provas</p></div>
-   <div class="painel-account"><div class="account-avatar" aria-hidden="true">A</div><div class="account-info"><small>ADMINISTRADOR · TESTE</small><strong id="painel-usuario"></strong></div><button type="button" id="painel-sair" class="painel-logout">Sair</button></div>
+   <div class="painel-account"><div class="account-avatar" aria-hidden="true">A</div><div class="account-info"><small>ADMINISTRADOR</small><strong id="painel-usuario"></strong></div><button type="button" id="painel-sair" class="painel-logout">Sair</button></div>
    <a class="site-link" href="./" target="_blank" rel="noopener">Abrir aplicativo <span aria-hidden="true">↗</span></a>
  </header>
  <main class="main">
-  <div class="security-note" role="note"><span aria-hidden="true">🔒</span><div><strong>Login demonstrativo ativado.</strong><p>O acesso visual ao painel agora utiliza dois perfis Administrador de teste, conferidos por um arquivo CSV público. <strong>Este login não é uma proteção real:</strong> o código e os dados continuam públicos, e alterações no GitHub exigem o token de uma conta autorizada. Não inclua RAs, senhas reais ou dados pessoais no aplicativo.</p></div></div>
+  <div class="security-note" role="note"><span aria-hidden="true">🔒</span><div><strong>Painel de edição na hospedagem do Instituto.</strong><p>As publicações passam a ser gravadas diretamente nos arquivos do servidor por uma API local protegida. A configuração do PHP e das contas administrativas precisa ser concluída pelo responsável de TI. Não inclua RAs nem dados pessoais nos materiais públicos.</p></div></div>
   <div class="toolbar">
     <div class="tablist" role="tablist" aria-label="Área de edição">
       <button type="button" class="tab active" data-tab="calendario" role="tab" aria-selected="true">▦ <span>Calendário</span></button>
@@ -97,7 +98,7 @@
 
 
   <section id="tab-acervo" class="workspace" aria-label="Gerenciar Banco de Provas" hidden>
-   <div class="section-heading"><div><span class="eyebrow">GERENCIAMENTO DE DOCUMENTOS</span><h2>Banco de Provas</h2><p>Organize as pastas e publique PDFs diretamente no GitHub do Instituto.</p></div><a class="secondary-btn" href="./acervo.html" target="_blank" rel="noopener">Ver Banco de Provas ↗</a></div>
+   <div class="section-heading"><div><span class="eyebrow">GERENCIAMENTO DE DOCUMENTOS</span><h2>Banco de Provas</h2><p>Organize as pastas e publique PDFs diretamente no servidor do Instituto.</p></div><a class="secondary-btn" href="./acervo.html" target="_blank" rel="noopener">Ver Banco de Provas ↗</a></div>
    <div class="panel">
     <div class="panel-head"><div><h3>1. Escolha o destino</h3><p>Selecione a instituição, o ano e a pasta onde os documentos ficarão.</p></div><button type="button" id="pdf-refresh" class="secondary-btn">↻ Atualizar catálogo</button></div>
     <div class="form-grid three">
@@ -108,20 +109,20 @@
     <p class="field-help">É possível digitar um ano novo. Para ENEM e FAMERP, use pastas como <strong>dia-1</strong> e <strong>dia-2</strong>; nos vestibulares, <strong>1a-fase</strong> e <strong>2a-fase</strong>. Também é possível criar qualquer outra pasta.</p>
     <div class="pdf-folder-create">
      <label class="field"><span>Nova pasta ou subpasta</span><input id="pdf-new-folder" maxlength="150" placeholder="Ex.: 2a-fase / matematica"></label>
-     <button type="button" class="secondary-btn" id="pdf-create-folder">+ Criar pasta no GitHub</button>
+     <button type="button" class="secondary-btn" id="pdf-create-folder">+ Criar pasta</button>
     </div>
     <p class="field-help">Para criar uma subpasta, separe os nomes com /, por exemplo: <strong>2a-fase/questoes-discursivas</strong>. A pasta aparecerá na navegação dos alunos, inclusive antes de receber PDFs.</p>
     <div class="pdf-destination" id="pdf-destination" aria-live="polite"></div>
    </div>
    <div class="panel">
-    <div class="panel-head"><div><h3>2. Enviar provas em PDF</h3><p>Selecione um ou vários arquivos, escolha o tipo e publique em um único commit.</p></div><span class="mini-pill">Arquivos públicos</span></div>
+    <div class="panel-head"><div><h3>2. Enviar provas em PDF</h3><p>Selecione um ou vários arquivos e publique diretamente no acervo do site.</p></div><span class="mini-pill">Arquivos públicos</span></div>
     <div class="form-grid">
      <label class="field"><span>Arquivos PDF <small>(até 20 MB por arquivo e 60 MB por envio)</small></span><input id="pdf-files" type="file" accept="application/pdf,.pdf" multiple></label>
      <label class="field"><span>Tipo de documento</span><select id="pdf-type"><option value="automatico">Identificar pelo nome</option><option value="prova">Prova</option><option value="gabarito">Gabarito</option><option value="resolucao">Resolução / respostas esperadas</option><option value="outro">Material complementar</option></select></label>
     </div>
     <label class="field pdf-custom-title"><span>Título personalizado <small>(opcional; apenas para envio de um PDF)</small></span><input id="pdf-custom-title" maxlength="160" placeholder="Ex.: Prova de Matemática — 2º dia"></label>
     <div class="pdf-upload-preview" id="pdf-upload-preview" role="status" aria-live="polite">Nenhum arquivo selecionado.</div>
-    <button type="button" class="primary-btn" id="pdf-publish">↥ Publicar PDFs no GitHub</button>
+    <button type="button" class="primary-btn" id="pdf-publish">↥ Publicar PDFs</button>
     <p class="field-help">O conteúdo dos PDFs não é alterado. Não use nomes de alunos nem dados pessoais em arquivos públicos. Arquivos já existentes não serão substituídos sem revisão.</p>
     <p class="status-result" id="pdf-status" role="status" aria-live="polite"></p>
    </div>
@@ -129,21 +130,9 @@
     <div class="panel-head"><div><h3>Documentos cadastrados</h3><p>Arquivos do vestibular e ano selecionados no catálogo.</p></div><span id="pdf-record-count" class="mini-pill"></span></div>
     <div id="pdf-record-list" class="pdf-record-list"></div>
    </div>
-   <div class="security-note" role="note"><span aria-hidden="true">ⓘ</span><div><strong>Onde os arquivos ficam?</strong><p>O botão <strong>Publicar</strong> envia o PDF e atualiza o catálogo do GitHub. A hospedagem própria do Instituto só receberá esses documentos quando você publicar a versão atualizada do repositório no servidor. O token é solicitado apenas no momento da publicação e não fica salvo.</p></div></div>
+   <div class="security-note" role="note"><span aria-hidden="true">ⓘ</span><div><strong>Onde os arquivos ficam?</strong><p>O botão <strong>Publicar</strong> salva os PDFs na pasta local do site e atualiza o catálogo <code>acervo-dados.js</code>. É necessário estar autenticado como administrador na API local; nenhum token GitHub é utilizado.</p></div></div>
   </section>
 
-  <dialog id="pdf-auth-dialog" class="publish-dialog" aria-labelledby="pdf-auth-title">
-   <form method="dialog" id="pdf-auth-form" class="auth-form">
-    <div class="auth-icon" aria-hidden="true">🔐</div>
-    <h2 id="pdf-auth-title">Autorizar publicação dos PDFs</h2>
-    <p>Use um <strong>token fine-grained do GitHub</strong> com permissão <strong>Contents: Read and write</strong> no repositório <strong>essa-vaga-e-minha</strong>.</p>
-    <label class="field"><span>Token de acesso do GitHub</span><input id="pdf-github-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Cole seu token, não sua senha" minlength="15" required></label>
-    <p class="auth-warning">Os PDFs enviados ficarão acessíveis publicamente no GitHub e, após a implantação, no site do colégio. O token não é armazenado.</p>
-    <p id="pdf-auth-progress" class="pdf-auth-progress" role="status" aria-live="polite"></p>
-    <p id="pdf-auth-error" class="auth-error" role="alert"></p>
-    <div class="auth-actions"><button type="button" id="pdf-auth-cancel" class="secondary-btn">Cancelar</button><button type="submit" id="pdf-auth-submit" class="primary-btn">Confirmar publicação</button></div>
-   </form>
-  </dialog>
   <section id="tab-acesso" class="workspace" aria-label="Senha coletiva de acesso dos alunos" hidden>
     <div class="section-heading">
       <div><span class="eyebrow">ADMINISTRAÇÃO • SOMENTE ADMINS</span><h2>Senha de acesso dos alunos</h2><p>Defina a senha única que será compartilhada com todos os estudantes do Instituto.</p></div>
@@ -170,50 +159,26 @@
         <p id="student-access-message" class="student-access-message" role="status" aria-live="polite"></p>
         <div class="student-password-actions">
           <button type="submit" id="student-password-publish" class="primary-btn" disabled>🔐 Salvar Senha</button>
-          <span>É necessário autorizar a publicação com o token de escrita do GitHub.</span>
+          <span>A alteração será gravada diretamente no servidor após confirmação.</span>
         </div>
       </form>
     </div>
     <div class="security-note student-security-note" role="note"><span aria-hidden="true">ⓘ</span>
-      <div><strong>Login coletivo de demonstração ativo no GitHub Pages.</strong>
-        <p>Esta área altera a senha única exigida pela tela de login dos alunos. <strong>O controle de acesso atual funciona somente no navegador e não protege os arquivos públicos do GitHub.</strong> A publicação da nova senha exige token GitHub autorizado. A proteção real será implementada posteriormente no servidor do Instituto.</p>
+      <div><strong>Senha coletiva administrada diretamente na hospedagem.</strong>
+        <p>Esta área altera a senha coletiva dos alunos no arquivo local do site. A edição exige sessão administrativa válida no servidor. <strong>O controle de acesso dos alunos continua sendo demonstrativo no navegador</strong> até que o servidor também restrinja a entrega dos materiais.</p>
       </div>
     </div>
   </section>
 
-  <dialog id="student-password-dialog" class="publish-dialog" aria-labelledby="student-password-dialog-title">
-    <form id="student-password-token-form" class="auth-form" method="dialog">
-      <div class="auth-icon" aria-hidden="true">🔐</div>
-      <h2 id="student-password-dialog-title">Confirmar alteração da senha dos alunos</h2>
-      <p>Para publicar a nova senha coletiva, informe o <strong>token fine-grained do GitHub</strong> com permissão <strong>Contents: Read and write</strong> no repositório do Instituto.</p>
-      <label class="field"><span>Token de publicação do GitHub</span><input type="password" id="student-password-token" autocomplete="off" spellcheck="false" placeholder="Cole o token do GitHub, não sua senha" minlength="15" required></label>
-      <p class="auth-warning">O token é usado apenas nesta publicação. A senha dos alunos não será exibida nem salva em texto aberto no repositório.</p>
-      <p class="auth-error" id="student-password-token-error" role="alert" aria-live="polite"></p>
-      <div class="auth-actions"><button type="button" class="secondary-btn" id="student-password-token-cancel">Cancelar</button><button type="submit" class="primary-btn" id="student-password-token-submit">Confirmar alteração</button></div>
-    </form>
-  </dialog>
   <section id="publish" class="publish-panel" aria-label="Publicar alterações">
     <div class="publish-icon" aria-hidden="true">↥</div>
-    <div><span class="eyebrow">PUBLICAÇÃO</span><h2>Pronto para colocar no ar?</h2><p>Clique em <strong>Salvar e publicar</strong> para enviar as mudanças diretamente ao repositório do Instituto. Não será preciso baixar nem enviar arquivos manualmente.</p>
-      <ol class="guide"><li>Preencha ou atualize as informações acima.</li><li>Clique em <strong>Salvar e publicar</strong> e autorize usando um token restrito da sua conta GitHub.</li><li>Após a confirmação do GitHub, a publicação no aplicativo ocorre pelo processo normal do GitHub Pages.</li></ol>
-      <p class="field-help">O token é usado somente durante a publicação e não é gravado no aplicativo, no GitHub, nem no armazenamento do navegador. Você precisará informá-lo a cada publicação. Se preferir, a exportação manual continua disponível.</p>
+    <div><span class="eyebrow">PUBLICAÇÃO</span><h2>Pronto para colocar no ar?</h2><p>Clique em <strong>Salvar e publicar</strong> para atualizar diretamente os arquivos da hospedagem do Instituto. Não é necessário usar o GitHub nem solicitar uma nova implantação para cada edição.</p>
+      <ol class="guide"><li>Preencha ou atualize as informações acima.</li><li>Clique em <strong>Salvar e publicar</strong> com a sessão administrativa ativa.</li><li>Depois da confirmação do servidor, o conteúdo ficará disponível no site do Instituto.</li></ol>
+      <p class="field-help">A API local mantém as alterações na hospedagem do colégio. A opção de baixar um arquivo continua disponível apenas como cópia de segurança.</p>
       <p id="publish-result" role="status" aria-live="polite"></p>
     </div>
-    <div class="publish-actions"><button type="button" class="primary-btn" id="publish-direct">✓ Salvar e publicar</button><button type="button" class="secondary-btn" id="download">Baixar arquivo (alternativa)</button><a class="text-btn" href="https://github.com/ensinomedioieamericana/essa-vaga-e-minha/actions" target="_blank" rel="noopener">Acompanhar publicação ↗</a><button type="button" class="text-btn" id="discard">Descartar rascunho local</button></div>
+    <div class="publish-actions"><button type="button" class="primary-btn" id="publish-direct">✓ Salvar e publicar</button><button type="button" class="secondary-btn" id="download">Baixar arquivo (alternativa)</button><button type="button" class="text-btn" id="discard">Descartar rascunho local</button></div>
   </section>
-  <dialog id="publish-dialog" class="publish-dialog" aria-labelledby="auth-title">
-    <form method="dialog" id="publish-form" class="auth-form">
-      <div class="auth-icon" aria-hidden="true">🔐</div>
-      <h2 id="auth-title">Autorizar publicação</h2>
-      <p>Para salvar diretamente no GitHub, use um <strong>token de acesso de granularidade fina (fine-grained)</strong> da conta que administra o projeto.</p>
-      <p>Crie um token com acesso <strong>somente ao repositório essa-vaga-e-minha</strong> e permissão <strong>Contents: Read and write</strong>. Não use a senha da sua conta GitHub nem a senha que mencionou anteriormente.</p>
-      <a class="auth-help" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Criar token restrito no GitHub ↗</a>
-      <label class="field"><span>Token de acesso do GitHub</span><input id="github-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Cole aqui seu token — não é sua senha" required minlength="15"></label>
-      <p class="auth-warning">Este token não será armazenado nem colocado no código do site. Por segurança, recomendamos usar um token de curta duração e revogá-lo quando não for mais necessário.</p>
-      <p id="auth-error" class="auth-error" role="alert" aria-live="polite"></p>
-      <div class="auth-actions"><button type="button" class="secondary-btn" id="auth-cancel">Cancelar</button><button type="submit" class="primary-btn" id="auth-submit">Confirmar e publicar</button></div>
-    </form>
-  </dialog>
   <footer class="footer">Essa Vaga É Minha! · Instituto Educacional de Americana · Painel de edição · <a href="./">Voltar ao aplicativo</a></footer>
  </main>
  <script src="./usp-notas.js"></script>
@@ -221,7 +186,7 @@
  <script src="./unesp-notas.js"></script>
  <script src="./gestao-dados.js?v=20"></script>
  <script src="./acervo-dados.js?v=17"></script>
- <script src="./painel.js?v=8"></script>
- <script src="./painel-acervo.js?v=3"></script>
- <script src="./painel-acesso.js?v=3"></script>
+ <script src="./painel.js?v=9"></script>
+ <script src="./painel-acervo.js?v=4"></script>
+ <script src="./painel-acesso.js?v=4"></script>
 </body></html>
