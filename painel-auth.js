@@ -22,7 +22,7 @@
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});
     else ready();
   }).catch(error=>{
-    document.addEventListener('DOMContentLoaded',()=>{
+    const showError=()=>{
       document.documentElement.classList.remove('login-pendente');
       const main=document.querySelector('.main');
       if(main)main.replaceChildren();
@@ -30,6 +30,8 @@
       msg.style.cssText='max-width:760px;margin:60px auto;padding:30px;background:white;border-radius:15px;color:#9c284a;text-align:center';
       msg.textContent='Não foi possível conectar o Painel à API local. '+error.message;
       (main||document.body).append(msg);
-    },{once:true});
+    };
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',showError,{once:true});
+    else showError();
   });
 })();
