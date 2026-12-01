@@ -130,6 +130,35 @@ function addFolder(array &$catalog,string $id,string $year,string $folder): void
     }
     reject(400,'Vestibular não encontrado.');
 }
+class UploadValidationError extends RuntimeException {
+    private $httpStatus;
+    public function __construct(int $httpStatus,string $message){
+        parent::__construct($message);
+        $this->httpStatus=$httpStatus;
+    }
+    public function httpStatus(): int { return $this->httpStatus; }
+}
+function validateStagedPdf(string $stage,string $filename,string $expectedSha): void {
+    // Ler somente depois de mover: algumas hospedagens bloqueiam hash_file()
+    // no upload_tmp_dir, mesmo com is_uploaded_file() retornando true.
+    $actualSha=@hash_file('sha256',$stage);
+    if(!is_string($actualSha))
+        throw new UploadValidationError(500,'O PHP recebeu '.$filename.', mas não conseguiu ler o PDF depois de movê-lo para a pasta do site. Peça ao suporte para verificar open_basedir e permissões do acervo.');
+    if(!hash_equals($expectedSha,$actualSha))
+        throw new UploadValidationError(400,'O PDF '.$filename.' foi alterado ou interrompido durante o envio (SHA-256 diferente). Confira as configurações de upload da hospedagem.');
+    $head=@file_get_contents($stage,false,null,0,1024);
+    if($head===false||strlen($head)<8)
+        throw new UploadValidationError(500,'Não foi possível ler o cabeçalho de '.$filename.' na pasta do acervo.');
+    $position=strpos($head,'%PDF-');
+    $prefix=$position===false?'':substr($head,0,$position);
+    $paddingIsSafe=($prefix===''||preg_match('/^(?:\xEF\xBB\xBF)?[\x00\x09\x0A\x0D\x20]*$/D',$prefix)===1);
+    if($position===false||$position>1024||!$paddingIsSafe||
+       !preg_match('/^%PDF-[0-9]\.[0-9]/',substr($head,$position))){
+        $sample=bin2hex(substr($head,0,8));
+        throw new UploadValidationError(400,'O arquivo '.$filename.' não possui um cabeçalho PDF válido (hex: '.$sample.').');
+    }
+}
+
 function safeDirectory(string $acervo,string $subpath): string {
     if (!is_dir($acervo) || is_link($acervo)) reject(500,'A pasta acervo não está disponível com segurança.');
     $path=$acervo;
@@ -367,39 +396,15 @@ if($action==='pdf'){
         $seen[$relative]=true;
         $tmp=(string)($temps[$i]??'');
         if(!is_uploaded_file($tmp))reject(400,'O servidor não reconheceu o arquivo temporário de '.$name.'.');
-
-        // Na hospedagem compartilhada, filesize() pode consultar metadados
-        // inconsistentes para arquivos temporarios do PHP. O SHA-256 do
-        // conteudo efetivamente recebido e a verificacao confiavel do upload.
-        if($hashes===null)
-            reject(400,'Atualize o Painel do Editor (Ctrl+Shift+R) antes de enviar PDFs. A verificação de integridade é obrigatória.');
+        // Conferir o hash depois da transferência para uma pasta acessível.
+        if($hashes===null)reject(400,'Atualize o Painel (Ctrl+Shift+R). A verificação SHA-256 é obrigatória.');
         $expectedSha=$hashes[$i];
         if(!is_string($expectedSha)||!preg_match('/^[a-f0-9]{64}$/D',$expectedSha))
             reject(400,'Código de integridade do PDF inválido.');
-        $actualSha=@hash_file('sha256',$tmp);
-        if(!is_string($actualSha))
-            reject(500,'O PHP não conseguiu ler o arquivo temporário de '.$name.'. Verifique as permissões da hospedagem.');
-        if(!hash_equals($expectedSha,$actualSha))
-            reject(400,'O conteúdo de '.$name.' chegou diferente do arquivo original (verificação SHA-256). O servidor pode estar alterando ou interrompendo o upload; encaminhe este erro ao suporte da hospedagem.');
-
-        // PDF: cabecalho %PDF-1.x ou %PDF-2.0. Alguns geradores deixam BOM/
-        // espacos antes do cabecalho, aceitos pela especificacao no inicio do arquivo.
-        $head=@file_get_contents($tmp,false,null,0,1024);
-        if($head===false||strlen($head)<8)
-            reject(500,'O servidor não conseguiu ler o arquivo temporário de '.$name.'. Contate o suporte da hospedagem.');
-        $position=strpos($head,'%PDF-');
-        $prefix=$position===false?'':substr($head,0,$position);
-        $paddingIsSafe=($prefix===''||preg_match('/^(?:\\xEF\\xBB\\xBF)?[\\x00\\x09\\x0A\\x0D\\x20]*$/D',$prefix)===1);
-        if($position===false||$position>1024||!$paddingIsSafe||
-           !preg_match('/^%PDF-[0-9]\\.[0-9]/',substr($head,$position))) {
-            // Mostrar apenas bytes iniciais em hexadecimal, sem caminho temporario.
-            $sample=bin2hex(substr($head,0,8));
-            reject(400,'O servidor recebeu '.$name.' com cabeçalho inválido (hex: '.$sample.'). Esperado: 255044462d (PDF). Verifique se algum filtro da hospedagem altera o upload.');
-        }
-
-        $docs[]=['tmp'=>$tmp,'name'=>$name,'path'=>$relative,'size'=>$size];
+        $docs[]=['tmp'=>$tmp,'name'=>$name,'path'=>$relative,'size'=>$size,'sha256'=>$expectedSha];
     }
     $catalogPath=$root.'/acervo-dados.js';
+    try {
     $result=withLock(function()use($root,$catalogPath,$id,$year,$folder,$type,$title,$expected,$docs):array{
         [$source,$c]=sourceFile($catalogPath,'EVM_ACERVO');
         expectedHash($source,['expected_hash'=>$expected]);
@@ -412,13 +417,25 @@ if($action==='pdf'){
             if(file_exists($root.'/'.$doc['path']))reject(409,'Arquivo já existe na hospedagem: '.$doc['path']);
         }
         if($folder!=='')addFolder($c,$id,$year,$folder);
-        $written=[];
+        $staged=[];$written=[];
         try{
             $targetDir=safeDirectory($root.'/acervo',$id.'/'.$year.($folder!==''?'/'.$folder:''));
-            foreach($docs as $doc) {
+            // Primeiro mover para um nome imprevisível e sem extensão
+            // executável, ainda não listado no catálogo nem publicado.
+            foreach($docs as $doc){
+                $stage=$targetDir.'/.evm-upload-'.bin2hex(random_bytes(16)).'.tmp';
+                if(!move_uploaded_file($doc['tmp'],$stage))
+                    throw new UploadValidationError(500,'A hospedagem não conseguiu mover o upload de '.$doc['name'].' para a pasta do acervo. Verifique as permissões de escrita.');
+                $staged[]=$stage;
+                @chmod($stage,0600);
+                validateStagedPdf($stage,$doc['name'],$doc['sha256']);
+            }
+            // Publicar os PDFs somente depois que TODOS passaram na
+            // verificação. Nenhum arquivo parcialmente recebido é aceito.
+            foreach($docs as $index=>$doc){
                 $dest=$targetDir.'/'.basename($doc['path']);
-                if(!move_uploaded_file($doc['tmp'],$dest))
-                    reject(500,'Não foi possível salvar o PDF no servidor.');
+                if(file_exists($dest)||!rename($staged[$index],$dest))
+                    throw new UploadValidationError(500,'Não foi possível concluir a publicação de '.$doc['name'].' na pasta do acervo.');
                 @chmod($dest,0644);
                 $written[]=$dest;
             }
@@ -449,11 +466,15 @@ if($action==='pdf'){
             unset($item);
             atomicWrite($catalogPath,renderSource('EVM_ACERVO',$c));
         } catch(Throwable $error) {
+            foreach($staged as $file)@unlink($file);
             foreach($written as $file)@unlink($file);
             throw $error;
         }
         return $c;
     });
+    } catch(UploadValidationError $error) {
+        reject($error->httpStatus(),$error->getMessage());
+    }
     respond(200,['ok'=>true,'data'=>$result,'message'=>count($docs).' PDF(s) salvo(s) diretamente no servidor.']);
 }
 reject(404,'Recurso administrativo não encontrado.');
