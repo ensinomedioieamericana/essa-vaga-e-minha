@@ -1,0 +1,104 @@
+name: Verificar API local do Painel
+
+on:
+  push:
+    paths:
+      - 'api/**'
+      - '.github/workflows/verificar-painel-local.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versão de PHP e sintaxe
+        run: |
+          php -v
+          php -l api/index.php
+          php -l api/config.example.php
+      - name: Preparar usuários locais apenas para o teste
+        run: |
+          php <<'PHP'
+          <?php
+          $config=['users'=>['ricardo_admin'=>password_hash('SenhaDeTesteSomenteCI!',PASSWORD_DEFAULT)]];
+          file_put_contents('api/config.local.php',"<?php return ".var_export($config,true).";\n");
+          PHP
+      - name: Inicializar servidor PHP
+        run: |
+          php -S localhost:8000 -t . > /tmp/evm-php.log 2>&1 &
+          echo $! > /tmp/evm-php.pid
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null http://localhost:8000/api/index.php?action=status; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/evm-php.log
+          exit 1
+      - name: Testar autenticação, escrita dos dados, senha, pasta e PDF
+        run: |
+          python3 <<'PY'
+          import json, http.cookiejar, urllib.request, urllib.error, hashlib
+          root='http://localhost:8000/api/index.php?action='
+          cookies=http.cookiejar.CookieJar()
+          opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
+          csrf=''
+          def call(action, body=None, multipart=False):
+              global csrf
+              data=None
+              headers={}
+              if body is not None:
+                  data=body if multipart else json.dumps(body).encode()
+                  headers['X-CSRF-Token']=csrf
+                  if not multipart:
+                      headers['Content-Type']='application/json'
+                  else:
+                      headers['Content-Type']='multipart/form-data; boundary=evm-test-boundary'
+              req=urllib.request.Request(root+action,data=data,headers=headers)
+              with opener.open(req, timeout=10) as res:
+                  result=json.load(res)
+              if result.get('csrf'): csrf=result['csrf']
+              assert result.get('ok'),result
+              return result
+          start=call('status')
+          assert start['authenticated'] is False
+          auth=call('login',{'username':'ricardo_admin','password':'SenhaDeTesteSomenteCI!'})
+          assert auth['authenticated']
+          old=call('gestao')
+          content=old['data']
+          content['events'][0]['detail']='Teste local de publicação'
+          call('gestao',{'expected_hash':old['hash'],'data':content})
+          assert call('gestao')['data']['events'][0]['detail']=='Teste local de publicação'
+          old=call('senha')
+          call('senha',{'expected_hash':old['hash'],'password':'teste-nova-senha'})
+          updated=call('senha')['data']
+          derived=hashlib.pbkdf2_hmac('sha256',b'teste-nova-senha',bytes.fromhex(updated['salt']),210000).hex()
+          assert derived==updated['hash']
+          old=call('catalogo')
+          institution=old['data']['institutions'][0]['id']
+          call('pasta',{'expected_hash':old['hash'],'institution':institution,'year':'2028','folder':'1a-fase'})
+          old=call('catalogo')
+          assert '1a-fase' in next(i for i in old['data']['institutions'] if i['id']==institution)['folders']['2028']
+          metadata={
+            'expected_hash':old['hash'],'institution':institution,'year':'2028','folder':'1a-fase',
+            'type':'prova','title':'Teste de PDF','paths':json.dumps([f'acervo/{institution}/2028/1a-fase/teste.pdf'])
+          }
+          boundary=b'evm-test-boundary'
+          chunks=[]
+          for key,value in metadata.items():
+              chunks.append(b'--'+boundary+b'\r\nContent-Disposition: form-data; name="'+key.encode()+b'"\r\n\r\n'+value.encode()+b'\r\n')
+          chunks.append(b'--'+boundary+b'\r\nContent-Disposition: form-data; name="files[]"; filename="teste.pdf"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\n%%EOF\r\n')
+          payload=b''.join(chunks)+b'--'+boundary+b'--\r\n'
+          call('pdf',payload,multipart=True)
+          docs=call('catalogo')['data']['institutions']
+          institution_doc=next(i for i in docs if i['id']==institution)
+          assert any(x['file']==f'acervo/{institution}/2028/1a-fase/teste.pdf' for x in institution_doc['years']['2028'])
+          call('logout',{})
+          print('PASSOU: login admin, gestão, senha, pasta, PDF e logout')
+          PY
+      - name: Registrar logs em caso de falha
+        if: failure()
+        run: cat /tmp/evm-php.log || true
