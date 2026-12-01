@@ -49,6 +49,20 @@ A pasta `essavagaeminha/` precisa permitir que o PHP **crie arquivos** (isso tam
 
 O erro anterior ocorreu antes da gravação da senha. Depois de atualizar o PHP, o administrador deve tentar novamente em **Senha de acesso** e confirmar que a mensagem "Última alteração" foi atualizada. Não substitua `acesso-alunos.json` ou `api/config.local.php` pelo arquivo antigo do GitHub.
 
+### Correção do erro "HTTP 200" ao abrir o Painel — cache do PWA
+
+O cache antigo do PWA podia interceptar chamadas a `api/index.php?action=status` e guardar respostas antigas ou HTML. Como a API exige JSON, isso fazia o Painel apresentar "Não foi possível conectar ... HTTP 200", apesar da comunicação HTTP funcionar.
+
+**Atualizar estes arquivos de código pelo FTP:**
+- `sw.js` — versão 47, não intercepta nenhum caminho `api/`; a ativação exclui o cache antigo.
+- `painel-api.js` — evita respostas antigas com parâmetros exclusivos de requisição e identifica HTML inválido.
+- `painel.html` e `painel-login.html` — carregam a versão nova do cliente da API.
+- `app.js` e `index.html` — registram o novo Service Worker para o aplicativo/PWA.
+
+**Não substituir** `api/config.local.php`, `acesso-alunos.json`, `gestao-dados.js`, `acervo-dados.js` nem os PDFs de `acervo/`. As alterações de dados feitas no servidor **não estão automaticamente no GitHub**.
+
+Depois de subir os seis arquivos, abra o aplicativo do aluno uma vez para verificar a atualização do PWA e, em seguida, faça uma recarga forçada do Painel (`Ctrl+Shift+R`). Entre novamente como administrador. Se o erro persistir, a versão nova mostra especificamente se a API devolveu HTML ou uma resposta vazia com HTTP 200; nesse caso, o Felipe deve conferir as regras de redirecionamento e a saída do PHP, sem compartilhar cookies ou tokens de sessão.
+
 ## Testes antes de liberar
 
 - Edite um aviso ou selo de Notas de Corte e clique Salvar e publicar: confirme que gestao-dados.js foi alterado no próprio servidor e a mudança aparece em outro dispositivo.
