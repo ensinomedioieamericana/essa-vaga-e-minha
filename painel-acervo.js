@@ -155,7 +155,7 @@ async function fileFingerprint(file){
  const prefix=start>=0?sample.slice(0,start):sample;
  const cleanPrefix=Array.from(prefix).every((b,i)=>[0,9,10,13,32].includes(b)||
    (prefix.length>=3&&i<3&&prefix[0]===239&&prefix[1]===187&&prefix[2]===191));
- if(start<0||!cleanPrefix||!/^%PDF-[0-9]\\.[0-9]/.test(startBytes.slice(start)))
+ if(start<0||!cleanPrefix||!/^%PDF-[0-9]\.[0-9]/.test(startBytes.slice(start)))
   throw Error('O arquivo '+file.name+' não contém um cabeçalho PDF válido. Confira o documento.');
  if(!window.crypto?.subtle)throw Error('A verificação de PDFs requer conexão segura (HTTPS).');
  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()));
