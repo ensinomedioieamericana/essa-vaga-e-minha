@@ -75,9 +75,21 @@ function atomicWrite(string $path,string $source): void {
     } finally { if (is_file($tmp)) @unlink($tmp); }
 }
 function withLock(callable $callback) {
-    $key=hash('sha256',__DIR__);
-    $handle=@fopen(sys_get_temp_dir().'/evm-local-'.$key.'.lock','c');
-    if (!$handle || !flock($handle,LOCK_EX)) reject(500,'Não foi possível bloquear publicações simultâneas.');
+    // Uma trava unica e permanente na pasta gravavel do proprio aplicativo.
+    // Hosts compartilhados podem proibir criar arquivos em sys_get_temp_dir().
+    // O arquivo .php vazio nao armazena segredos nem dados dos estudantes.
+    // Nao remover a trava: o mesmo arquivo e usado por todas as publicacoes.
+    $directory=realpath(dirname(__DIR__));
+    if($directory===false || !is_writable($directory))
+        reject(500,'A pasta do aplicativo não permite gravação pelo PHP. Peça ao Felipe para conferir as permissões de escrita da hospedagem.');
+    $lockPath=$directory.'/.evm-publicacoes.lock.php';
+    $handle=@fopen($lockPath,'c');
+    if($handle===false)
+        reject(500,'O servidor não conseguiu criar o bloqueio na pasta do aplicativo. Verifique as permissões da hospedagem.');
+    if(!flock($handle,LOCK_EX)){
+        fclose($handle);
+        reject(500,'O servidor não conseguiu obter o bloqueio de publicação. Tente novamente ou consulte a hospedagem.');
+    }
     try { return $callback(); }
     finally { flock($handle,LOCK_UN); fclose($handle); }
 }
