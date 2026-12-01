@@ -32,13 +32,12 @@ jobs:
           PHP
       - name: Inicializar servidor PHP
         run: |
-          php -S localhost:8000 -t . > /tmp/evm-php.log 2>&1 &
-          echo $! > /tmp/evm-php.pid
+          docker run -d --name evm-php74 -p 127.0.0.1:8000:8000 -v "$PWD:/work" -w /work php:7.4-cli php -S 0.0.0.0:8000 -t .
           for i in $(seq 1 30); do
             if curl -s -o /dev/null http://localhost:8000/api/index.php?action=status; then exit 0; fi
             sleep 1
           done
-          cat /tmp/evm-php.log
+          docker logs evm-php74 || true
           exit 1
       - name: Testar autenticação, escrita dos dados, senha, pasta e PDF
         run: |
@@ -103,4 +102,4 @@ jobs:
           PY
       - name: Registrar logs em caso de falha
         if: failure()
-        run: cat /tmp/evm-php.log || true
+        run: docker logs evm-php74 || true
