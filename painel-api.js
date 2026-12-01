@@ -9,14 +9,19 @@ window.EVM_LOCAL = (() => {
     '&evm_nocache=' + Date.now().toString(36) + Math.random().toString(36).slice(2);
   async function decode(response) {
     const raw = await response.text();
+    // Permitir BOM UTF-8 isolado, que não faz parte do objeto JSON.
+    const normalized = raw.replace(/^\uFEFF/, '').trim();
     let data = null;
-    try { data = JSON.parse(raw); } catch (_) {}
+    try { data = JSON.parse(normalized); } catch (_) {}
     if (!data || typeof data !== 'object' || typeof data.ok !== 'boolean') {
-      const html = /<html|<!doctype|<head|<body/i.test(raw.slice(0,400));
-      const reason = !raw.trim() ? 'resposta vazia' :
-        html ? 'página HTML em vez de JSON' : 'resposta fora do formato JSON esperado';
+      const start = normalized.slice(0,800);
+      const html = /<html|<!doctype|<head|<body/i.test(start);
+      const phpError = /(?:PHP\s+)?(?:Warning|Notice|Deprecated|Fatal error|Parse error):/i.test(start);
+      const reason = !normalized ? 'uma resposta vazia' :
+        phpError ? 'avisos ou erros do PHP misturados à resposta JSON' :
+        html ? 'uma página HTML em vez de JSON' : 'conteúdo que não é JSON válido';
       throw new Error('A API do Instituto retornou ' + reason +
-        ' (HTTP ' + response.status + '). Verifique se o servidor está executando api/index.php e atualize o cache do aplicativo.');
+        ' (HTTP ' + response.status + '). Se persistir após Ctrl+Shift+R, o Felipe deve conferir a resposta da requisição em Rede > Resposta e os logs PHP da hospedagem.');
     }
     if (!response.ok || !data.ok) {
       throw new Error(data.error ||
