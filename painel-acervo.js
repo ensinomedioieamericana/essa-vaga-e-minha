@@ -211,13 +211,41 @@ async function startAction(kind){
   catalog=response.data;
   catalogHash=null;
   await latestCatalog();
+  if(kind==='files'){
+   const saved=catalog.institutions.find(i=>i.id===action.institution)?.years?.[action.year]||[];
+   const missing=action.items.filter(item=>!saved.some(doc=>doc.file===item.path&&!doc.pending));
+   if(missing.length)throw Error('A API respondeu, mas não confirmou o registro de '+missing.map(x=>x.path).join(', ')+'. Use Diagnosticar acervo.');
+  }
   refreshInstitutions();
   $('pdf-institution').value=action.institution;
   $('pdf-year').value=action.year;
   refreshFolders(action.folder);
   if(kind==='files'){$('pdf-files').value='';$('pdf-custom-title').value='';preview()}
   else $('pdf-new-folder').value='';
-  message(response.message||'Publicado diretamente na hospedagem do Instituto.');
+  if(kind==='files'){
+   // Confirmar o catálogo realmente servido aos estudantes e os links HTTP.
+   try {
+    const nonce='?evm_verify='+Date.now().toString(36);
+    const rawResponse=await fetch('./acervo-dados.js'+nonce,{cache:'no-store'});
+    if(!rawResponse.ok)throw Error('catálogo público HTTP '+rawResponse.status);
+    const raw=await rawResponse.text();
+    const match=raw.match(/window\.EVM_ACERVO\s*=\s*(\{[\s\S]*\})\s*;\s*$/);
+    if(!match)throw Error('formato do catálogo público inválido');
+    const publicCatalog=JSON.parse(match[1]);
+    const records=publicCatalog.institutions.find(i=>i.id===action.institution)?.years?.[action.year]||[];
+    if(action.items.some(item=>!records.some(doc=>doc.file===item.path&&!doc.pending)))
+     throw Error('o catálogo público ainda não apresenta todos os PDFs cadastrados');
+    const checks=await Promise.all(action.items.map(async item=>{
+     const url='./'+item.path.split('/').map(encodeURIComponent).join('/')+nonce;
+     const res=await fetch(url,{method:'HEAD',cache:'no-store'});
+     return res.ok&&/pdf|octet-stream/i.test(res.headers.get('content-type')||'');
+    }));
+    if(checks.some(ok=>!ok))throw Error('um ou mais links PDF não responderam com tipo PDF');
+    message('Publicação confirmada: PDF(s), catálogo do servidor e links públicos verificados.');
+   }catch(err){
+    message('PDF(s) cadastrados na API, mas a leitura pública não foi confirmada: '+err.message+'. Use Diagnosticar acervo; não envie novamente sem conferir.',true);
+   }
+  }else message(response.message||'Publicado diretamente na hospedagem do Instituto.');
  }catch(err){message('Publicação não concluída: '+(err.message||'erro desconhecido'),true)}
  finally{
   busy=false;
@@ -235,6 +263,41 @@ $('pdf-refresh').addEventListener('click',async()=>{
   message('Catálogo atualizado a partir dos arquivos do servidor do Instituto.');
  }catch(err){message('Não foi possível atualizar o catálogo: '+err.message,true)}
  finally{btn.disabled=false}
+});
+// Diagnóstico disponível somente para a sessão administrativa autenticada.
+const diagnostic=element('button','secondary-btn','Diagnosticar acervo');
+diagnostic.type='button';
+$('pdf-refresh').insertAdjacentElement('afterend',diagnostic);
+const details=element('pre','field-help');
+details.style.whiteSpace='pre-wrap';
+details.hidden=true;
+$('pdf-status').insertAdjacentElement('afterend',details);
+diagnostic.addEventListener('click',async()=>{
+ if(busy)return;
+ diagnostic.disabled=true;details.hidden=true;
+ try{
+  const i=inst();if(!i)throw Error('Selecione um vestibular.');
+  const response=await EVM_LOCAL.request('diagnostico-acervo',{method:'POST',data:{
+   institution:i.id,year:year(),folder:$('pdf-folder').value
+  }});
+  const d=response.data;
+  const yes=v=>v?'OK':'FALHOU';
+  const probe=p=>'criação '+yes(p.create)+', leitura '+yes(p.read)+', renomeação '+yes(p.rename)+', limpeza '+yes(p.cleanup);
+  details.textContent=[
+   'Catálogo: '+yes(d.catalog_readable)+' | arquivo gravável pelo PHP: '+yes(d.catalog_file_writable),
+   'Pasta do catálogo: '+probe(d.catalog_directory),
+   'Destino: '+d.destination,
+   'Pasta existente testada: '+(d.existing_directory||'raiz do aplicativo')+(d.destination_exists?'':' (destino ainda não existe)'),
+   'Pasta de destino/antecessora: '+probe(d.destination_directory),
+   'PDFs cadastrados nesta pasta: '+d.registered.length,
+   'Cadastrados sem arquivo legível: '+(d.missing.join(', ')||'nenhum'),
+   'PDFs sem registro no catálogo: '+(d.orphans.join(', ')||'nenhum'),
+   'Limites PHP: upload '+d.upload_max_filesize+' / requisição '+d.post_max_size
+  ].join('\n');
+  details.hidden=false;
+  message('Diagnóstico do servidor concluído. Confira os resultados abaixo.');
+ }catch(err){message('Diagnóstico não concluído: '+err.message,true)}
+ finally{diagnostic.disabled=false}
 });
 $('pdf-institution').addEventListener('change',()=>{$('pdf-year').value='';refreshYears()});
 $('pdf-year').addEventListener('change',()=>refreshFolders());
