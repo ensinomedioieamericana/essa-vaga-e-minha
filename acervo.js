@@ -327,10 +327,10 @@ function applySelection(params){
  current=validId(params.get('prova'))||institutions[0];
  if(!current)return;
  const initialYears=yearsOf(current);
-currentYear=initialYears.includes(q.get('ano'))?q.get('ano'):initialYears[0]||null;
+currentYear=initialYears.includes(params.get('ano'))?params.get('ano'):initialYears[0]||null;
 const allowedInitialStages=stagesOf(current,currentYear);
-currentPhase=allowedInitialStages.includes(q.get('fase'))?q.get('fase'):(['enem','famerp'].includes(current.id)?(allowedInitialStages[0]||null):null);
-const requestedFolder=q.get('pasta')||'';
+currentPhase=allowedInitialStages.includes(params.get('fase'))?params.get('fase'):(['enem','famerp'].includes(current.id)?(allowedInitialStages[0]||null):null);
+const requestedFolder=params.get('pasta')||'';
 currentFolder=currentPhase&&/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(requestedFolder)&&folderPaths(current,currentYear).includes((currentPhase==='raiz'?'':currentPhase+'/')+requestedFolder)?requestedFolder:'';
  render();updateQuery();
 }
