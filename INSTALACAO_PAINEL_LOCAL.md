@@ -21,6 +21,20 @@ Não basta copiar HTML e JS: para modificar arquivos hospedados, a API api/index
 9. Certifique que sessões PHP funcionem por cookie HttpOnly/Secure/SameSite=Strict e que o HTTPS está ativo.
 10. Após o envio por FTP, verifique a proteção do arquivo de configuração, então abra https://umaescolacompleta.com.br/essavagaeminha/painel-login.html e entre com as credenciais configuradas. Execute os testes abaixo.
 
+## Correção do envio de PDFs — 01/12/2026
+
+Se aparecer **"O arquivo enviado não é um PDF válido"**, atualize **somente** estes três arquivos do código do site por FTP, conservando os dados locais:
+
+- `api/index.php`
+- `painel-acervo.js`
+- `painel.html`
+
+**Não substitua** `acervo-dados.js`, `gestao-dados.js`, `acesso-alunos.json`, `api/config.local.php` ou a pasta `acervo/` por cópias antigas do GitHub: essas informações já podem ter sido editadas diretamente no servidor.
+
+A correção valida o cabeçalho PDF sem rejeitar marcações iniciais permitidas e verifica com SHA-256 se o conteúdo enviado pelo navegador chegou integralmente ao servidor. Se a hospedagem continuar enviando dados incorretos, o erro agora informa os bytes recebidos (hexadecimal), para diagnóstico sem liberar arquivos inválidos.
+
+Depois do envio, reabra o Painel com `Ctrl+Shift+R`, tente novamente publicar o PDF e confira se o catálogo e o arquivo apareceram no Banco de Provas. Faça backup antes de copiar.
+
 ## Testes antes de liberar
 
 - Edite um aviso ou selo de Notas de Corte e clique Salvar e publicar: confirme que gestao-dados.js foi alterado no próprio servidor e a mudança aparece em outro dispositivo.
