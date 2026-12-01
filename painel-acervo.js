@@ -109,6 +109,7 @@ function renderRecords(){
   row.append(info);
   if(doc.pending){row.append(element('span','pdf-wait','Pendente no servidor'))}
   else{
+   if(doc.detected)row.append(element('span','pdf-wait','Detectado automaticamente no servidor'));
    const link=element('a','', 'Ver arquivo ↗');
    link.href='./'+doc.file.split('/').map(encodeURIComponent).join('/');
    link.target='_blank';link.rel='noopener noreferrer';row.append(link);
@@ -145,6 +146,11 @@ async function latestCatalog(){
  if(!response?.data?.institutions)throw Error('Catálogo incompatível no servidor.');
  catalog=response.data;
  catalogHash=response.hash;
+ // Visualização inclui PDFs manuais; o hash continua sendo o catálogo gravável original.
+ try{
+  const live=await EVM_LOCAL.request('acervo-publico');
+  if(live.data?.version===1&&Array.isArray(live.data.institutions))catalog=live.data;
+ }catch(_){}
  return response;
 }
 // Validação antes de transmitir: evita enviar arquivo incorreto e compara SHA-256 no PHP.
@@ -210,9 +216,9 @@ async function startAction(kind){
   const response=await publishLocal(action);
   catalog=response.data;
   catalogHash=null;
-  await latestCatalog();
+  const persisted=await latestCatalog();
   if(kind==='files'){
-   const saved=catalog.institutions.find(i=>i.id===action.institution)?.years?.[action.year]||[];
+   const saved=persisted.data.institutions.find(i=>i.id===action.institution)?.years?.[action.year]||[];
    const missing=action.items.filter(item=>!saved.some(doc=>doc.file===item.path&&!doc.pending));
    if(missing.length)throw Error('A API respondeu, mas não confirmou o registro de '+missing.map(x=>x.path).join(', ')+'. Use Diagnosticar acervo.');
   }
