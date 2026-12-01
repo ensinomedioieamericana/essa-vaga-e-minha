@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Essa Vaga É Minha! — API local de administração (PHP 8.0+).
+ * Essa Vaga É Minha! — API local de administração (PHP 8.1+).
  *
  * Publica apenas arquivos do próprio site, nunca no GitHub:
  *   gestao-dados.js, acesso-alunos.json, acervo-dados.js, acervo/**/*.pdf
@@ -133,7 +133,7 @@ function safeDirectory(string $acervo,string $subpath): string {
 function requireAdmin(): string {
     $name=$_SESSION['evm_admin']??null;
     $start=$_SESSION['evm_login_at']??null;
-    if (!is_string($name)||!is_int($start)||time()-$start>7200) {
+    if (!is_string($name)||!is_int($start)||time()-$start>7200||!isset($GLOBALS['config']['users'][$name])) {
         unset($_SESSION['evm_admin'],$_SESSION['evm_login_at']);
         reject(401,'Sessão administrativa expirada. Entre novamente.');
     }
@@ -322,7 +322,7 @@ if($action==='pdf'){
     if(!in_array($type,['automatico','prova','gabarito','resolucao','outro'],true))
         reject(400,'Tipo de arquivo inválido.');
     $title=trim((string)($_POST['title']??''));
-    if(mb_strlen($title)>160)reject(400,'Título muito longo.');
+    if(strlen($title)>640)reject(400,'Título muito longo.');
     $expected=(string)($_POST['expected_hash']??'');
     $paths=json_decode((string)($_POST['paths']??''),true);
     if(!is_array($paths)||!array_is_list($paths))reject(400,'Lista de arquivos inválida.');
