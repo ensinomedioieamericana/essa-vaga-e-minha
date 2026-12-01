@@ -1,0 +1,6 @@
+# Segredos e configurações criados diretamente na hospedagem
+/api/config.local.php
+/api/*.secret.php
+/private/
+*.env
+.env*
