@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="theme-color" content="#303493">
-  <meta name="description" content="Tela de login demonstrativa para o Painel do Editor do Essa Vaga É Minha.">
+  <meta name="description" content="Acesso administrativo ao Painel do Editor do Instituto Educacional de Americana.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>Entrar no Painel • Essa Vaga É Minha!</title>
   <link rel="icon" href="./icon-192.png" type="image/png">
   <link rel="stylesheet" href="./painel-login.css?v=1">
-  <script defer src="./painel-login.js?v=1"></script>
+  <script defer src="./painel-api.js?v=1"></script>
+  <script defer src="./painel-login.js?v=2"></script>
 </head>
 <body>
   <div class="login-shell">
@@ -40,7 +41,7 @@
       </section>
       <section class="login-panel" aria-labelledby="login-title">
         <div class="card">
-          <div class="test-label"><span class="test-dot" aria-hidden="true"></span> AMBIENTE DE TESTES</div>
+          <div class="test-label"><span class="test-dot" aria-hidden="true"></span> ACESSO ADMINISTRATIVO</div>
           <h2 id="login-title">Bem-vindo de volta!</h2>
           <p class="subtitle">Entre com seu usuário e senha para acessar o Painel do Editor.</p>
           <form id="login-form" autocomplete="on">
@@ -62,10 +63,10 @@
             <p id="login-status" class="login-status" role="status" aria-live="polite"></p>
             <button id="login-submit" class="submit-button" type="submit">Entrar no Painel <span aria-hidden="true">→</span></button>
           </form>
-          <div class="login-divider" aria-hidden="true"><span></span><i>ACESSO DE TESTE</i><span></span></div>
+          <div class="login-divider" aria-hidden="true"><span></span><i>ACESSO RESTRITO</i><span></span></div>
           <div class="demo-description">
             <span class="demo-icon" aria-hidden="true">ⓘ</span>
-            <p>Esta é uma <strong>demonstração de login</strong> com dois perfis Administrador validados por CSV. Não protege o código do site. Publicações no GitHub continuam exigindo o token da conta autorizada.</p>
+            <p>O login é validado pelo servidor do Instituto. Somente contas administrativas autorizadas podem publicar alterações no site.</p>
           </div>
         </div>
         <p class="login-footer">© 2026 Instituto Educacional de Americana <span>·</span> Essa Vaga É Minha!</p>
