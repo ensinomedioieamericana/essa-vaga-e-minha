@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Essa Vaga É Minha! — API local de administração (PHP 8.1+).
+ * Essa Vaga É Minha! — API local de administração (compatível com PHP 7.4.33+).
  *
  * Publica apenas arquivos do próprio site, nunca no GitHub:
  *   gestao-dados.js, acesso-alunos.json, acervo-dados.js, arquivos PDF dentro da pasta acervo
@@ -18,12 +18,12 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 header('X-Frame-Options: DENY');
 
-function respond(int $code, array $body): never {
+function respond(int $code, array $body): void {
     http_response_code($code);
     echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
-function reject(int $code, string $message): never { respond($code, ['ok'=>false, 'error'=>$message]); }
+function reject(int $code, string $message): void { respond($code, ['ok'=>false, 'error'=>$message]); }
 function requireMethod(string $method): void {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== $method) reject(405, 'Método não permitido.');
 }
@@ -74,7 +74,7 @@ function atomicWrite(string $path,string $source): void {
         if (!rename($tmp,$path)) reject(500,'Falha ao publicar o arquivo no servidor.');
     } finally { if (is_file($tmp)) @unlink($tmp); }
 }
-function withLock(callable $callback): mixed {
+function withLock(callable $callback) {
     $key=hash('sha256',__DIR__);
     $handle=@fopen(sys_get_temp_dir().'/evm-local-'.$key.'.lock','c');
     if (!$handle || !flock($handle,LOCK_EX)) reject(500,'Não foi possível bloquear publicações simultâneas.');
@@ -86,13 +86,13 @@ function expectedHash(string $current,array $request): void {
         !hash_equals(hash('sha256',$current),$request['expected_hash']))
         reject(409,'O conteúdo foi alterado por outra pessoa. Recarregue o Painel antes de salvar.');
 }
-function normalizeYear(mixed $value): string {
+function normalizeYear($value): string {
     $s=(string)$value;
     if (!preg_match('/^(19|20)\d{2}$/D',$s) || (int)$s<1990 || (int)$s>2099)
         reject(400,'Ano de prova inválido.');
     return $s;
 }
-function requireFolder(mixed $value,bool $allowEmpty=true): string {
+function requireFolder($value,bool $allowEmpty=true): string {
     $folder=(string)$value;
     if ($allowEmpty && $folder==='')return '';
     if (strlen($folder)>320 || !preg_match('/^[a-z0-9-]+(?:\/[a-z0-9-]+){0,3}$/D',$folder))
@@ -185,7 +185,7 @@ if (!$https && !in_array($_SERVER['HTTP_HOST']??'', ['localhost','127.0.0.1','lo
     reject(503,'O login administrativo exige HTTPS habilitado no servidor.');
 $cookiePath=rtrim(dirname(dirname($_SERVER['SCRIPT_NAME']??'/api/index.php')),'/');
 if($cookiePath==='')$cookiePath='/';
-if(!str_ends_with($cookiePath,'/'))$cookiePath.='/';
+if(substr($cookiePath,-1)!=='/')$cookiePath.='/';
 ini_set('session.use_strict_mode','1');
 ini_set('session.use_only_cookies','1');
 ini_set('session.gc_maxlifetime','7200');
@@ -326,7 +326,7 @@ if($action==='pdf'){
     if(strlen($title)>640)reject(400,'Título muito longo.');
     $expected=(string)($_POST['expected_hash']??'');
     $paths=json_decode((string)($_POST['paths']??''),true);
-    if(!is_array($paths)||!array_is_list($paths))reject(400,'Lista de arquivos inválida.');
+    if(!is_array($paths)||array_values($paths)!==$paths)reject(400,'Lista de arquivos inválida.');
     $upload=$_FILES['files']??null;
     if(!$upload||!is_array($upload['name']??null))reject(400,'Selecione os arquivos PDF.');
     $names=$upload['name'];$temps=$upload['tmp_name'];$sizes=$upload['size'];$errors=$upload['error'];
@@ -344,7 +344,7 @@ if($action==='pdf'){
         if(!preg_match('/\.pdf$/iD',$name)||!preg_match('/^[a-z0-9-]+\.pdf$/D',basename($relative)))
             reject(400,'Extensão ou nome do PDF inválido.');
         $prefix='acervo/'.$id.'/'.$year.'/'.($folder!==''?$folder.'/':'');
-        if(!str_starts_with($relative,$prefix)||substr($relative,strlen($prefix))!==basename($relative)||
+        if(strpos($relative,$prefix)!==0||substr($relative,strlen($prefix))!==basename($relative)||
            isset($seen[$relative]))reject(400,'Caminho do PDF não autorizado.');
         $seen[$relative]=true;
         $tmp=(string)($temps[$i]??'');
@@ -384,7 +384,7 @@ if($action==='pdf'){
                     $determined=$type;
                     if($determined==='automatico'){
                         $n=strtolower($doc['name']);
-                        $determined=str_contains($n,'gabarito')?'gabarito':
+                        $determined=strpos($n,'gabarito')!==false?'gabarito':
                             (preg_match('/resposta|resoluc|coment|correc/',$n)?'resolucao':'prova');
                     }
                     $name=$title!==''?$title:trim(preg_replace('/[_-]+/',' ',preg_replace('/\.pdf$/i','',$doc['name'])));
