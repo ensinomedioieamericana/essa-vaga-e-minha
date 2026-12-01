@@ -39,6 +39,7 @@
   </section>
   <section class="content" aria-label="Navegação no acervo">
    <div class="section-head"><div><span class="section-eyebrow">01 / ESCOLHA A PROVA</span><h2>Vestibulares</h2><p>Qual instituição você deseja consultar?</p></div><span id="institution-count" class="count"></span></div>
+   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px"><small id="catalog-status" role="status" aria-live="polite">Consultando o servidor…</small><button class="folder-tab" type="button" id="catalog-refresh">↻ Atualizar acervo</button></div>
    <div id="institution-tabs" class="institution-tabs" role="group" aria-label="Selecionar vestibular"></div>
    <div class="section-head year-head"><div><span class="section-eyebrow">02 / ESCOLHA O ANO</span><h2 id="year-title">Provas por ano</h2><p id="year-subtitle">Selecione o ano da prova para ver os documentos disponíveis.</p></div><span id="year-count" class="count"></span></div>
    <div id="year-tabs" class="year-tabs" role="group" aria-label="Selecionar ano"></div>
@@ -90,7 +91,7 @@
    <iframe id="pdf-frame" title="Visualizador de arquivo PDF" loading="lazy"></iframe>
  </dialog>
  <script src="./acervo-dados.js?v=17"></script>
- <script src="./acervo.js?v=10"></script>
+ <script src="./acervo.js?v=11"></script>
  <script src="./retorno-login.js?v=1"></script>
 </body>
 </html>
