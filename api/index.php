@@ -255,6 +255,110 @@ function clearRateLimit(string $ip): void {
     @unlink(sys_get_temp_dir().'/evm-login-attempts-'.hash('sha256',__DIR__.'|'.$ip).'.json');
 }
 
+
+// Catálogo público dinâmico: só lê os vestibulares e os anos autorizados.
+// Mantém os títulos, fases, links e PDFs fragmentados do catálogo histórico.
+// Não exige sessão de editor, não grava arquivos e não expõe caminhos físicos.
+function publicPdfName(string $name): bool {
+    return $name!=='' && $name[0]!=='.' && preg_match('//u',$name)===1 &&
+        preg_match('/\.pdf$/iD',$name)===1 && strpos($name,'..')===false &&
+        !preg_match('/[\x00-\x1f\x7f?#%\\\\]/',$name);
+}
+function publicPdfReady(string $path): bool {
+    if(is_link($path)||!is_file($path)||!is_readable($path))return false;
+    $handle=@fopen($path,'rb');
+    if($handle===false)return false;
+    try {
+        $head=fread($handle,1024);
+        if(!is_string($head)||!preg_match('/^(?:\xEF\xBB\xBF)?[\x00\x09\x0a\x0d\x20]*%PDF-[0-9]\.[0-9]/',$head))return false;
+        // Evita anunciar um PDF que ainda esteja sendo copiado por FTP.
+        $stat=fstat($handle);
+        if(!$stat||$stat['size']<8)return false;
+        if(fseek($handle,-min(4096,$stat['size']),SEEK_END)!==0)return false;
+        $tail=stream_get_contents($handle);
+        return is_string($tail)&&strpos($tail,'%%EOF')!==false;
+    } finally { fclose($handle); }
+}
+function scanPublicPdfs(string $directory,string $relative,int $depth,array &$found,int &$budget): void {
+    if($depth>4||is_link($directory)||!is_dir($directory)||!is_readable($directory))return;
+    $entries=@scandir($directory);
+    if($entries===false)throw new RuntimeException('Falha de leitura do acervo.');
+    foreach($entries as $name){
+        if($name===''||$name[0]==='.')continue;
+        if(--$budget<0)throw new RuntimeException('Limite de leitura do acervo excedido.');
+        $path=$directory.'/'.$name;
+        if(is_link($path))continue;
+        if(is_dir($path)){
+            if($depth<4&&preg_match('/^[a-z0-9-]+$/D',$name))
+                scanPublicPdfs($path,$relative.'/'.$name,$depth+1,$found,$budget);
+        }elseif(publicPdfName($name)&&is_file($path)&&is_readable($path)){
+            $found[$relative.'/'.$name]=$path;
+        }
+    }
+}
+function publicCatalog(string $root): array {
+    [$source,$catalog]=sourceFile($root.'/acervo-dados.js','EVM_ACERVO');
+    $acervo=$root.'/acervo';
+    if(!is_dir($acervo)||is_link($acervo)||!is_readable($acervo))
+        reject(503,'A pasta do acervo não está disponível para leitura pelo PHP.');
+    if(!isset($catalog['institutions'])||!is_array($catalog['institutions']))
+        reject(500,'Catálogo de instituições inválido.');
+    $budget=20000;
+    foreach($catalog['institutions'] as &$inst){
+        $id=$inst['id']??'';
+        if(!is_string($id)||!preg_match('/^[a-z0-9-]+$/D',$id))continue;
+        $base=$acervo.'/'.$id;
+        if(!is_dir($base)||is_link($base))continue;
+        $years=@scandir($base);
+        if($years===false)throw new RuntimeException('Falha de leitura de vestibular.');
+        if(!isset($inst['years'])||!is_array($inst['years']))$inst['years']=[];
+        foreach($years as $year){
+            if(!preg_match('/^(19|20)\d{2}$/D',$year)||(int)$year<1990||(int)$year>2099)continue;
+            $directory=$base.'/'.$year;
+            if(!is_dir($directory)||is_link($directory))continue;
+            $found=[];
+            scanPublicPdfs($directory,'acervo/'.$id.'/'.$year,0,$found,$budget);
+            if(!$found)continue;
+            $rows=$inst['years'][$year]??[];
+            $known=[];
+            foreach($rows as &$doc){
+                $file=$doc['file']??'';
+                if(!is_string($file))continue;
+                $known[$file]=true;
+                // Um PDF inteiro já publicado tem preferência sobre partes antigas,
+                // mas apenas se o arquivo completo passar pela verificação.
+                if(isset($found[$file])&&(!empty($doc['pending'])||!empty($doc['parts']))&&publicPdfReady($found[$file])){
+                    unset($doc['pending'],$doc['parts']);
+                    $doc['size']=(int)@filesize($found[$file]);
+                }
+            }
+            unset($doc);
+            foreach($found as $file=>$physical){
+                if(isset($known[$file])||!publicPdfReady($physical))continue;
+                $name=pathinfo($file,PATHINFO_FILENAME);
+                $n=strtolower($name);
+                $type=strpos($n,'gabarito')!==false?'gabarito':
+                    (preg_match('/resposta|resolu|coment|corre/',$n)?'resolucao':'prova');
+                $folder=implode(' / ',array_slice(explode('/',$file),3,-1));
+                $rows[]=['title'=>$inst['name'].' '.$year.' · '.($folder!==''?$folder.' · ':'').
+                    trim(str_replace(['_','-'],' ',$name)),
+                    'type'=>$type,'file'=>$file,'size'=>(int)@filesize($physical),'detected'=>true];
+            }
+            if($rows)$inst['years'][$year]=$rows;
+        }
+        uksort($inst['years'],fn($a,$b)=>(int)$b<=>(int)$a);
+    }
+    unset($inst);
+    return $catalog;
+}
+
+if(($_GET['action']??'')==='acervo-publico'){
+    requireMethod('GET');
+    $root=realpath(dirname(__DIR__));
+    if($root===false)reject(503,'Acervo indisponível.');
+    respond(200,['ok'=>true,'data'=>publicCatalog($root)]);
+}
+
 // Configurar cookies SOMENTE HTTPS para não expor credenciais de administração.
 $https=(!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS'])!=='off')
     || (($_SERVER['SERVER_PORT']??'')==='443');
