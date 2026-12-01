@@ -8,20 +8,18 @@ Este pacote substitui TODAS as gravações do Painel no GitHub por operações l
 
 ## Instalação obrigatória pelo Felipe
 
-Não basta copiar HTML e JS: para modificar arquivos hospedados, a API api/index.php deve executar em **PHP 8.1+** com sessões PHP, password_hash() e permissões de escrita. O código **não tem fallback para o GitHub**, para evitar publicar no destino errado.
+Não basta copiar HTML e JS: para modificar arquivos hospedados, a API api/index.php deve executar em **PHP 7.4.33 ou superior** com sessões PHP, password_hash() e permissões de escrita. Como PHP 7.4 já não recebe atualizações oficiais de segurança, o uso em produção é uma solução provisória; planeje uma atualização da hospedagem. O código **não tem fallback para o GitHub**, para evitar publicar no destino errado.
 
 1. Faça BACKUP COMPLETO dos arquivos atuais, especialmente gestao-dados.js, acervo-dados.js, acesso-alunos.json e toda a pasta acervo/.
-2. Confirme que https://umaescolacompleta.com.br/essavagaeminha/ executa PHP 8.1+ via HTTPS; se for servidor estático, deve ser configurado antes de ativar o novo Painel.
+2. Confirme que https://umaescolacompleta.com.br/essavagaeminha/ executa PHP 7.4.33 via HTTPS. A API foi adaptada para essa versão, mas precisa de teste na hospedagem real.
 3. Copie a versão atualizada do repositório para a MESMA pasta do aplicativo, preservando as subpastas, incluindo api/index.php, painel-api.js e scripts atualizados.
-4. Crie SOMENTE NA HOSPEDAGEM o arquivo api/config.local.php a partir do modelo api/config.example.php. **Nunca publique config.local.php no GitHub.**
-5. Gere dois hashes para **novas senhas administrativas fortes e exclusivas** no terminal do servidor. Exemplo de comando (substituir senha):
-    php -r 'echo password_hash("SENHA_FORTE_UNICA", PASSWORD_DEFAULT), PHP_EOL;'
-   Copie os hashes de ricardo_admin e felipe_admin para api/config.local.php. **Não reutilize a senha do antigo teste CSV.**
-6. O arquivo config.local.php NÃO deve poder ser servido ao público. A regra api/.htaccess protege Apache; Nginx e outros exigem bloqueio equivalente. NÃO use servidor que exponha código-fonte PHP. Apague usuarios-teste.csv da hospedagem.
+4. Crie o arquivo privado api/config.local.php FORA da hospedagem, usando hashes bcrypt gerados localmente, e envie-o por FTP para a pasta essavagaeminha/api/. **Nunca publique config.local.php no GitHub nem salve a senha em texto puro.**
+5. A Coordenação recebeu dois hashes bcrypt distintos para as contas ricardo_admin e felipe_admin, gerados fora do servidor com a senha inicial que solicitou. O Felipe pode instalar o config.local.php diretamente por FTP — **não precisa de SSH**. Guarde o arquivo fora do GitHub e, por segurança, prefira posteriormente senhas fortes e diferentes para cada administrador.
+6. Antes de instalar a configuração privada, confirme que api/.htaccess protege o arquivo no Apache (tentar acessar via navegador deve devolver HTTP 403). Em Nginx ou servidor que ignore .htaccess, configure bloqueio equivalente; caso não seja possível, mova a configuração para FORA da raiz pública do site e ajuste a API. NUNCA permita download do arquivo PHP com os hashes. Apague usuarios-teste.csv da hospedagem.
 7. Configure permissões para a conta do PHP escrever em gestao-dados.js, acervo-dados.js, acesso-alunos.json, e criar pastas/PDFs em acervo/ e arquivos temporários nos respectivos diretórios. NÃO use chmod 777.
 8. Ajuste upload_max_filesize >= 20M, post_max_size > 60M (exemplo 80M), max_file_uploads >= 15 e memory_limit compatível.
 9. Certifique que sessões PHP funcionem por cookie HttpOnly/Secure/SameSite=Strict e que o HTTPS está ativo.
-10. Abra https://umaescolacompleta.com.br/essavagaeminha/painel-login.html, use as novas credenciais cadastradas por Felipe e execute os testes abaixo.
+10. Após o envio por FTP, verifique a proteção do arquivo de configuração, então abra https://umaescolacompleta.com.br/essavagaeminha/painel-login.html e entre com as credenciais configuradas. Execute os testes abaixo.
 
 ## Testes antes de liberar
 
@@ -38,7 +36,7 @@ Não basta copiar HTML e JS: para modificar arquivos hospedados, a API api/index
 - Os PDFs continuam públicos. **O acesso dos estudantes ainda é demonstrativo no navegador**: o login coletivo não impede acesso direto a PDFs/HTML. Uma proteção efetiva exigirá restringir a entrega de conteúdo no servidor.
 - O GitHub Pages NÃO executa PHP; a versão nova do Painel NÃO poderá fazer login/publicar no GitHub Pages. Os testes devem ser feitos na hospedagem do colégio ou em servidor PHP de testes.
 - O GitHub pode continuar como repositório do código-fonte. As alterações realizadas pelo Painel **não voltam automaticamente ao GitHub**. O Felipe deverá preservar e fazer backup dos arquivos atualizados para que futuras cópias do repositório não sobrescrevam as alterações de produção.
-- api/config.local.php consta em .gitignore. Nunca inclua essa configuração no pacote público.
+- api/config.local.php consta em .gitignore. Não inclua a configuração em commits, arquivos ZIP públicos ou pacotes de implantação. A versão PHP 7.4 não tem suporte de segurança e deve ser atualizada assim que possível.
 
 ## Arquitetura
 
