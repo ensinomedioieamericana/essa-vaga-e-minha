@@ -1,40 +1,35 @@
-/* Proteção visual de demonstração; sem autenticação de servidor.
-   Código do painel e dados do CSV são públicos. O token GitHub segue obrigatório para publicar. */
+/* Guarda administrativa por sessão HttpOnly do servidor.
+   Esconder visualmente o painel não substitui a autorização da API PHP. */
 (() => {
   'use strict';
-  const KEY = 'evm-painel-sessao-teste-v1';
-  const VALID_USERS = ['ricardo_admin', 'felipe_admin'];
-  const MAX_AGE = 2 * 60 * 60 * 1000;
-  let session = null;
-  try {
-    session = JSON.parse(sessionStorage.getItem(KEY));
-  } catch (_) {
-    session = null;
-  }
-  const now = Date.now();
-  const allowed = session &&
-    session.version === 1 &&
-    VALID_USERS.includes(session.usuario) &&
-    session.perfil === 'Administrador' &&
-    Number.isFinite(session.inicio) &&
-    Number.isFinite(session.expira) &&
-    session.inicio <= now &&
-    session.expira > now &&
-    session.expira - session.inicio <= MAX_AGE;
-  if (!allowed) {
-    try { sessionStorage.removeItem(KEY); } catch (_) {}
-    window.location.replace('./painel-login.html');
-    return;
-  }
-  document.documentElement.classList.remove('login-pendente');
-  document.documentElement.setAttribute('data-painel-auth', 'teste');
-  document.addEventListener('DOMContentLoaded', () => {
-    const userLabel = document.getElementById('painel-usuario');
-    const logoutButton = document.getElementById('painel-sair');
-    if (userLabel) userLabel.textContent = session.usuario;
-    if (logoutButton) logoutButton.addEventListener('click', () => {
-      try { sessionStorage.removeItem(KEY); } catch (_) {}
-      window.location.replace('./painel-login.html');
-    });
+  const toLogin=()=>location.replace('./painel-login.html');
+  if(!window.EVM_LOCAL){toLogin();return}
+  EVM_LOCAL.status().then(session=>{
+    if(!session.authenticated){toLogin();return}
+    document.documentElement.classList.remove('login-pendente');
+    document.documentElement.setAttribute('data-painel-auth','servidor');
+    const ready=()=>{
+      const label=document.getElementById('painel-usuario');
+      if(label)label.textContent=session.username||'Administrador';
+      const logout=document.getElementById('painel-sair');
+      if(logout)logout.addEventListener('click',async()=>{
+        logout.disabled=true;
+        try{await EVM_LOCAL.request('logout',{method:'POST',data:{}})}
+        catch(e){alert(e.message)}
+        finally{location.replace('./painel-login.html')}
+      });
+    };
+    if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});
+    else ready();
+  }).catch(error=>{
+    document.addEventListener('DOMContentLoaded',()=>{
+      document.documentElement.classList.remove('login-pendente');
+      const main=document.querySelector('.main');
+      if(main)main.replaceChildren();
+      const msg=document.createElement('p');
+      msg.style.cssText='max-width:760px;margin:60px auto;padding:30px;background:white;border-radius:15px;color:#9c284a;text-align:center';
+      msg.textContent='Não foi possível conectar o Painel à API local. '+error.message;
+      (main||document.body).append(msg);
+    },{once:true});
   });
 })();
