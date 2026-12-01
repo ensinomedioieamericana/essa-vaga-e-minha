@@ -1,17 +1,21 @@
 <?php
 /**
- * MODELO: copiar SOMENTE NO SERVIDOR como api/config.local.php.
- * Nunca subir config.local.php ao GitHub nem inserir senhas em texto aberto.
+ * MODELO de configuracao local, compativel com PHP 7.4.33.
+ * Criar o arquivo api/config.local.php SOMENTE na hospedagem por FTP.
+ * Nao adicionar este arquivo privado ao GitHub nem publicar senhas em texto claro.
  *
- * 1. Gere um hash diferente para cada administrador:
- *    php -r 'echo password_hash("SENHA_FORTE_UNICA", PASSWORD_DEFAULT), PHP_EOL;'
- * 2. Cole o hash correspondente em cada conta abaixo.
- * 3. Elimine o arquivo usuarios-teste.csv da hospedagem pública.
- * 4. Ajuste as permissões do arquivo local para leitura do PHP e sem acesso público.
+ * O Felipe NAO precisa de SSH: os hashes bcrypt podem ser gerados fora do servidor,
+ * e o arquivo config.local.php pronto pode ser enviado pela conexao FTP.
+ *
+ * Os valores a seguir sao MARCADORES, nao credenciais validas.
+ * Substituir cada marcador pelo hash bcrypt recebido em arquivo privado.
+ *
+ * Antes de enviar, verificar o bloqueio de leitura HTTP de api/config.local.php
+ * via api/.htaccess (Apache) ou regra equivalente no servidor.
  */
 return [
     'users' => [
-        'ricardo_admin' => 'SUBSTITUIR_PELO_HASH_GERADO_LOCALMENTE',
-        'felipe_admin' => 'SUBSTITUIR_PELO_OUTRO_HASH_GERADO_LOCALMENTE',
+        'ricardo_admin' => 'COLOCAR_HASH_BCRYPT_DE_RICARDO',
+        'felipe_admin' => 'COLOCAR_HASH_BCRYPT_DE_FELIPE',
     ],
 ];
