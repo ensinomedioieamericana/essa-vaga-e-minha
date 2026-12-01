@@ -327,6 +327,12 @@ if($action==='pdf'){
     $expected=(string)($_POST['expected_hash']??'');
     $paths=json_decode((string)($_POST['paths']??''),true);
     if(!is_array($paths)||array_values($paths)!==$paths)reject(400,'Lista de arquivos inválida.');
+
+    // O navegador envia SHA-256 para detectar alterações no transporte.
+    // Continua aceitando o formulário antigo sem hashes durante a transição.
+    $hashes=isset($_POST['checksums'])?json_decode((string)$_POST['checksums'],true):null;
+    if($hashes!==null && (!is_array($hashes)||array_values($hashes)!==$hashes||
+       count($hashes)!==count($paths)))reject(400,'Lista de verificações dos PDFs inválida.');
     $upload=$_FILES['files']??null;
     if(!$upload||!is_array($upload['name']??null))reject(400,'Selecione os arquivos PDF.');
     $names=$upload['name'];$temps=$upload['tmp_name'];$sizes=$upload['size'];$errors=$upload['error'];
@@ -348,9 +354,35 @@ if($action==='pdf'){
            isset($seen[$relative]))reject(400,'Caminho do PDF não autorizado.');
         $seen[$relative]=true;
         $tmp=(string)($temps[$i]??'');
-        if(!is_uploaded_file($tmp))reject(400,'Arquivo temporário inválido.');
-        $h=@fopen($tmp,'rb');$magic=$h?fread($h,5):'';if($h)fclose($h);
-        if($magic!=='%PDF-')reject(400,'O arquivo enviado não é um PDF válido.');
+        if(!is_uploaded_file($tmp))reject(400,'O servidor não reconheceu o arquivo temporário de '.$name.'.');
+        $receivedSize=@filesize($tmp);
+        if($receivedSize===false||$receivedSize!==$size)
+            reject(400,'O arquivo '.$name.' chegou incompleto ao servidor. Tente enviá-lo novamente.');
+
+        // PDF: cabecalho %PDF-1.x ou %PDF-2.0. Alguns geradores deixam BOM/
+        // espacos antes do cabecalho, aceitos pela especificacao no inicio do arquivo.
+        $head=@file_get_contents($tmp,false,null,0,1024);
+        if($head===false||strlen($head)<8)
+            reject(500,'O servidor não conseguiu ler o arquivo temporário de '.$name.'. Contate o suporte da hospedagem.');
+        $position=strpos($head,'%PDF-');
+        $prefix=$position===false?'':substr($head,0,$position);
+        $paddingIsSafe=($prefix===''||preg_match('/^(?:\\xEF\\xBB\\xBF)?[\\x00\\x09\\x0A\\x0D\\x20]*$/D',$prefix)===1);
+        if($position===false||$position>1024||!$paddingIsSafe||
+           !preg_match('/^%PDF-[0-9]\\.[0-9]/',substr($head,$position))) {
+            // Mostrar apenas bytes iniciais em hexadecimal, sem caminho temporario.
+            $sample=bin2hex(substr($head,0,8));
+            reject(400,'O servidor recebeu '.$name.' com cabeçalho inválido (hex: '.$sample.'). Esperado: 255044462d (PDF). Verifique se algum filtro da hospedagem altera o upload.');
+        }
+
+        // Conferir a integridade do PDF recebido com o arquivo original do navegador.
+        if($hashes!==null){
+            $expectedSha=$hashes[$i];
+            if(!is_string($expectedSha)||!preg_match('/^[a-f0-9]{64}$/D',$expectedSha))
+                reject(400,'Código de integridade do PDF inválido.');
+            $actualSha=@hash_file('sha256',$tmp);
+            if(!is_string($actualSha)||!hash_equals($expectedSha,$actualSha))
+                reject(400,'O conteúdo de '.$name.' foi alterado durante o envio. Contate o suporte da hospedagem.');
+        }
         $docs[]=['tmp'=>$tmp,'name'=>$name,'path'=>$relative,'size'=>$size];
     }
     $catalogPath=$root.'/acervo-dados.js';
