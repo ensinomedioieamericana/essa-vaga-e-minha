@@ -63,6 +63,35 @@ O cache antigo do PWA podia interceptar chamadas a `api/index.php?action=status`
 
 Depois de subir os seis arquivos, abra o aplicativo do aluno uma vez para verificar a atualização do PWA e, em seguida, faça uma recarga forçada do Painel (`Ctrl+Shift+R`). Entre novamente como administrador. Se o erro persistir, a versão nova mostra especificamente se a API devolveu HTML ou uma resposta vazia com HTTP 200; nesse caso, o Felipe deve conferir as regras de redirecionamento e a saída do PHP, sem compartilhar cookies ou tokens de sessão.
 
+## Correções de 01/12/2026 — PDF temporário e resposta HTTP 200
+
+### 1. PDFs: o servidor não consegue ler o arquivo temporário
+
+A API anterior aplicava `hash_file('sha256', $_FILES['files']['tmp_name'])` diretamente no arquivo temporário da hospedagem. Alguns provedores restringem a leitura desse caminho, embora aceitem o upload.
+
+A nova sequência em `api/index.php` move cada arquivo com `move_uploaded_file()` para um nome aleatório `.evm-upload-....tmp` dentro da pasta selecionada do acervo, verifica o SHA-256 e o cabeçalho PDF **depois de mover**, e somente então atribui o nome definitivo e atualiza o catálogo. Se a validação falhar, os temporários são apagados; nenhum PDF inválido é publicado. `acervo/.htaccess` bloqueia o acesso HTTP aos nomes temporários no Apache sem afetar os PDFs já publicados.
+
+**Atualizar por FTP:**
+- `api/index.php`
+- `acervo/.htaccess` (novo; não substituir eventuais regras preexistentes sem revisá-las)
+
+Se a hospedagem não permitir `move_uploaded_file()` nem mesmo para a pasta `acervo/`, a mensagem indicará essa etapa. Nesse caso, o Felipe precisa solicitar ao suporte da hospedagem ajuste de `upload_tmp_dir`, `open_basedir` ou permissões; não desativar a verificação de integridade.
+
+### 2. Chrome: API responde HTTP 200 sem JSON válido
+
+O erro **não comprova** que seja somente cache. A API pode ter devolvido HTML, texto ou avisos PHP misturados ao JSON. `painel-api.js` passou a tratar BOM inicial e a identificar separadamente resposta vazia, HTML ou aviso PHP, sem mostrar tokens de sessão.
+
+**Atualizar por FTP:**
+- `painel-api.js`
+- `painel.html`
+- `painel-login.html`
+
+Depois de atualizar, recarregue o Painel com `Ctrl+Shift+R`. Se persistir, no Chrome acesse **F12 > Rede > api/index.php?action=status > Resposta**. O Felipe deve inspecionar o conteúdo retornado e os logs PHP. **Não compartilhe o corpo JSON completo, cookies nem token CSRF** em conversas ou capturas; apenas a categoria do erro ou um trecho sem informações sensíveis.
+
+### Proteção dos conteúdos atuais
+
+**Não sobrescrever por FTP** `acesso-alunos.json`, `gestao-dados.js`, `acervo-dados.js`, `api/config.local.php` nem os PDFs já publicados em `acervo/`. Fazer backup antes da atualização. Essas informações estão sendo administradas no servidor e podem ser diferentes das cópias do GitHub.
+
 ## Testes antes de liberar
 
 - Edite um aviso ou selo de Notas de Corte e clique Salvar e publicar: confirme que gestao-dados.js foi alterado no próprio servidor e a mudança aparece em outro dispositivo.
