@@ -2,15 +2,18 @@
 
 Aplicativo web progressivo do Instituto Educacional de Americana. Identidade visual azul/vermelho/branco com logos originais fornecidos.
 
-## Login coletivo dos alunos (protótipo estático)
+## Login coletivo dos alunos e Painel local (implantação PHP)
 
 - A tela `alunos-login.html` recebe somente a senha coletiva; **não existem contas ou dados individuais de alunos**.
 - A primeira configuração fica em `acesso-alunos.json`, com hash PBKDF2-SHA256 + salt, sem a senha legível.
-- O **Painel do Editor → Senha de acesso** altera essa configuração por meio de um token GitHub com permissão de escrita. O login administrativo separado permanece independente.
+- O **Painel do Editor → Senha de acesso** altera essa configuração diretamente no servidor do Instituto por uma API PHP autenticada. O login administrativo é independente do login dos alunos.
 - `app-gate.js` controla visualmente a abertura de `index.html` e `acervo.html`. Um acesso confirmado fica salvo somente no navegador e deixa de ser aceito quando o hash da senha coletiva muda. O aplicativo verifica a versão atual quando aberto e, periodicamente, ao retornar à aba.
 - `sw.js` nunca guarda `acesso-alunos.json` em cache, para evitar aceitar configurações antigas. A validação requer conexão com a internet.
-- **AVISO ESSENCIAL:** todo o código, o hash e os arquivos PDF hospedados estaticamente no GitHub continuam públicos e acessíveis a quem tiver seus links diretos. O login atual é apenas **demonstrativo**, facilmente contornável. Não utilizá-lo para controlar dados pessoais ou conteúdos confidenciais. A senha inicial é curta e apropriada somente para testes; para proteção efetiva, Felipe deverá implementar autenticação e autorização no servidor e restringir a entrega de conteúdos.
-- A implantação em `umaescolacompleta.com.br` só acontece após a equipe de TI sincronizar os arquivos do GitHub.
+- **AVISO ESSENCIAL:** o login dos alunos ainda é validado no navegador e não impede acesso direto aos arquivos públicos. O login de administradores passou a ser verificado pelo servidor PHP, mas é necessário configurá-lo com novas senhas fortes. Não hospede arquivos sigilosos no aplicativo. Em GitHub Pages, o painel PHP não pode publicar.
+- O **Painel do Editor** grava alterações em `gestao-dados.js`, `acervo-dados.js`, `acervo/` e `acesso-alunos.json` diretamente na hospedagem, sem integração de escrita com o GitHub. **O Felipe deve instalar e configurar a API local** seguindo `INSTALACAO_PAINEL_LOCAL.md`.
+
+
+**Instalação para Felipe:** veja `INSTALACAO_PAINEL_LOCAL.md`. As alterações feitas no Painel não são sincronizadas de volta para o GitHub automaticamente.
 
 ## Recursos
 
