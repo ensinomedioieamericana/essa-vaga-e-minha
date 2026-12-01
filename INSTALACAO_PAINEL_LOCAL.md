@@ -35,6 +35,12 @@ A correção valida o cabeçalho PDF sem rejeitar marcações iniciais permitida
 
 Depois do envio, reabra o Painel com `Ctrl+Shift+R`, tente novamente publicar o PDF e confira se o catálogo e o arquivo apareceram no Banco de Provas. Faça backup antes de copiar.
 
+### Ajuste adicional — erro "chegou incompleto" no PDF
+
+Na API anterior, o upload era rejeitado quando a leitura de metadados `filesize()` de arquivos temporários discordava de `$_FILES['size']`. Em algumas hospedagens essa comparação pode ser inconsistente. A versão atual passou a **exigir a comparação SHA-256 do conteúdo integral recebido** com o arquivo original do navegador; um arquivo efetivamente diferente **continua sendo recusado**.
+
+Para este ajuste específico, o Felipe deve atualizar **somente `api/index.php`** por FTP. Não é necessário reinstalar o Painel, reenviar senhas ou substituir arquivos de gestão e acervo do servidor. Após a atualização, testar novamente o upload da UNICAMP com a sessão de administrador ativa. Se agora aparecer erro de SHA-256 ou de leitura do arquivo temporário, encaminhar a mensagem exata ao suporte da hospedagem, pois indica falha de transporte/armazenamento temporário.
+
 ## Testes antes de liberar
 
 - Edite um aviso ou selo de Notas de Corte e clique Salvar e publicar: confirme que gestao-dados.js foi alterado no próprio servidor e a mudança aparece em outro dispositivo.
