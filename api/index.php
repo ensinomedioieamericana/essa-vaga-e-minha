@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Essa Vaga É Minha! — API local de administração (PHP 8.1+).
  *
  * Publica apenas arquivos do próprio site, nunca no GitHub:
- *   gestao-dados.js, acesso-alunos.json, acervo-dados.js, acervo/**/*.pdf
+ *   gestao-dados.js, acesso-alunos.json, acervo-dados.js, arquivos PDF dentro da pasta acervo
  *
  * INSTALAÇÃO OBRIGATÓRIA: criar api/config.local.php somente no servidor
  * (não enviar ao repositório), a partir de config.example.php.
