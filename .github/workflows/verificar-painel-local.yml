@@ -21,6 +21,8 @@ jobs:
           php -v
           php -l api/index.php
           php -l api/config.example.php
+          docker run --rm -v "$PWD:/work" -w /work php:7.4-cli php -l api/index.php
+          docker run --rm -v "$PWD:/work" -w /work php:7.4-cli php -l api/config.example.php
       - name: Preparar usuários locais apenas para o teste
         run: |
           php <<'PHP'
