@@ -188,6 +188,7 @@ if($cookiePath==='')$cookiePath='/';
 if(!str_ends_with($cookiePath,'/'))$cookiePath.='/';
 ini_set('session.use_strict_mode','1');
 ini_set('session.use_only_cookies','1');
+ini_set('session.gc_maxlifetime','7200');
 session_name('EVM_EDITOR_SESS');
 session_set_cookie_params(['lifetime'=>0,'path'=>$cookiePath,'secure'=>$https,'httponly'=>true,'samesite'=>'Strict']);
 session_start();
