@@ -63,15 +63,23 @@ function renderSource(string $variable,array $data): string {
     return '/* Dados públicos administrados pelo Painel local do Instituto. */'."\n".
         'window.'.$variable.' = '.$json.";\n";
 }
+// Falhas de publicação devem lançar exceção, nunca chamar exit dentro da transação.
 function atomicWrite(string $path,string $source): void {
     $folder=dirname($path);
-    if (!is_dir($folder) || !is_writable($folder)) reject(500,'A pasta de publicação não tem permissão de escrita: '.basename($folder));
-    $tmp=tempnam($folder,'.evm-');
-    if ($tmp===false) reject(500,'Não foi possível preparar o arquivo temporário.');
+    if (!is_dir($folder) || !is_writable($folder) || is_link($path))
+        throw new UploadValidationError(500,'Sem permissão de publicação segura: '.basename($path));
+    $tmp=@tempnam($folder,'.evm-');
+    if ($tmp===false || realpath(dirname($tmp))!==realpath($folder)) {
+        if(is_string($tmp)) @unlink($tmp);
+        throw new UploadValidationError(500,'Não foi possível criar um arquivo temporário na pasta de '.basename($path).'.');
+    }
     try {
-        if (file_put_contents($tmp,$source,LOCK_EX)!==strlen($source)) reject(500,'Falha ao gravar os dados no servidor.');
+        if (@file_put_contents($tmp,$source,LOCK_EX)!==strlen($source) ||
+            @hash_file('sha256',$tmp)!==hash('sha256',$source))
+            throw new UploadValidationError(500,'Falha na gravação ou verificação de '.basename($path).'.');
         @chmod($tmp,0644);
-        if (!rename($tmp,$path)) reject(500,'Falha ao publicar o arquivo no servidor.');
+        if (!@rename($tmp,$path))
+            throw new UploadValidationError(500,'Não foi possível substituir '.basename($path).'. Verifique proprietário e permissões do arquivo e da pasta.');
     } finally { if (is_file($tmp)) @unlink($tmp); }
 }
 function withLock(callable $callback) {
@@ -138,6 +146,34 @@ class UploadValidationError extends RuntimeException {
     }
     public function httpStatus(): int { return $this->httpStatus; }
 }
+set_exception_handler(function(Throwable $error): void {
+    if($error instanceof UploadValidationError) reject($error->httpStatus(),$error->getMessage());
+    error_log('EVM publicação: '.$error->getMessage());
+    reject(500,'Falha interna de publicação. Consulte os logs PHP da hospedagem.');
+});
+
+// Teste real de criação, leitura e renomeação em um diretório, sem alterar dados.
+function probePublicationDirectory(string $directory): array {
+    $result=['exists'=>is_dir($directory),'writable'=>is_writable($directory),
+        'create'=>false,'read'=>false,'rename'=>false,'cleanup'=>true];
+    if(!$result['exists']||is_link($directory))return $result;
+    $base=$directory.'/.evm-upload-'.bin2hex(random_bytes(16));
+    $first=$base.'.tmp';$second=$base.'-renamed.tmp';
+    $payload=bin2hex(random_bytes(16));
+    try {
+        $handle=@fopen($first,'x');
+        if($handle===false)return $result;
+        $result['create']=fwrite($handle,$payload)===strlen($payload);
+        fclose($handle);
+        $result['read']=@file_get_contents($first)===$payload;
+        if($result['read'])$result['rename']=@rename($first,$second)&&@file_get_contents($second)===$payload;
+    } finally {
+        if(is_file($first)&&!@unlink($first))$result['cleanup']=false;
+        if(is_file($second)&&!@unlink($second))$result['cleanup']=false;
+    }
+    return $result;
+}
+
 function validateStagedPdf(string $stage,string $filename,string $expectedSha): void {
     // Ler somente depois de mover: algumas hospedagens bloqueiam hash_file()
     // no upload_tmp_dir, mesmo com is_uploaded_file() retornando true.
@@ -166,7 +202,7 @@ function safeDirectory(string $acervo,string $subpath): string {
         if (!preg_match('/^[a-z0-9-]+$/D',$segment))reject(400,'Pasta inválida.');
         $path.='/'.$segment;
         if (is_link($path))reject(400,'Caminhos simbólicos não são permitidos no acervo.');
-        if (!is_dir($path) && !mkdir($path,0755))reject(500,'Não foi possível criar a pasta do acervo.');
+        if (!is_dir($path) && !@mkdir($path,0755))reject(500,'Não foi possível criar a pasta do acervo.');
         if (!is_dir($path))reject(500,'O caminho escolhido não é uma pasta.');
     }
     return $path;
@@ -334,6 +370,57 @@ if($action==='senha'){
     });
     respond(200,['ok'=>true,'data'=>$data,'message'=>'Senha coletiva atualizada diretamente no servidor.']);
 }
+if($action==='diagnostico-acervo'){
+    requireMethod('POST');
+    $body=readJson(8192);
+    $id=(string)($body['institution']??'');
+    $year=normalizeYear($body['year']??'');
+    $folder=requireFolder($body['folder']??'',true);
+    $catalogPath=$root.'/acervo-dados.js';
+    [$source,$catalog]=sourceFile($catalogPath,'EVM_ACERVO');
+    $inst=institution($catalog,$id);
+    $relative='acervo/'.$id.'/'.$year.($folder!==''?'/'.$folder:'');
+    $directory=$root;
+    $nearest='';
+    foreach(explode('/',$relative) as $segment){
+        $next=$directory.'/'.$segment;
+        if(is_link($next))reject(400,'Caminho simbólico não autorizado no acervo.');
+        if(!is_dir($next))break;
+        $directory=$next;
+        $nearest.=($nearest===''?'':'/').$segment;
+    }
+    $registered=[];$missing=[];$orphans=[];
+    $known=[];
+    foreach($inst['years'][$year]??[] as $doc){
+        $file=$doc['file']??'';
+        if(!is_string($file)||dirname($file)!==$relative)continue;
+        $known[basename($file)]=true;
+        $registered[]=basename($file);
+        if(!is_readable($root.'/'.$file)){
+            $parts=$doc['parts']??[];
+            if(!$parts||count(array_filter($parts,fn($p)=>is_string($p)&&is_readable($root.'/'.$p)))!==count($parts))
+                $missing[]=basename($file);
+        }
+    }
+    if($nearest===$relative){
+        foreach(@scandir($directory)?:[] as $name)
+            if(preg_match('/^[a-z0-9-]+\.pdf$/iD',$name)&&!isset($known[$name])&&is_file($directory.'/'.$name)&&!is_link($directory.'/'.$name))
+                $orphans[]=$name;
+    }
+    respond(200,['ok'=>true,'data'=>[
+        'catalog_readable'=>is_readable($catalogPath),
+        'catalog_file_writable'=>is_writable($catalogPath),
+        'catalog_hash'=>hash('sha256',$source),
+        'catalog_directory'=>probePublicationDirectory($root),
+        'destination'=>$relative,
+        'existing_directory'=>$nearest,
+        'destination_exists'=>$nearest===$relative,
+        'destination_directory'=>probePublicationDirectory($directory),
+        'registered'=>$registered,'missing'=>$missing,'orphans'=>$orphans,
+        'upload_max_filesize'=>ini_get('upload_max_filesize'),
+        'post_max_size'=>ini_get('post_max_size')
+    ]]);
+}
 if($action==='pasta'){
     requireMethod('POST');
     $body=readJson(8192);
@@ -414,30 +501,41 @@ if($action==='pdf'){
             foreach($existing as $e)
                 if(($e['file']??'')===$doc['path']&&!($e['pending']??false))
                     reject(409,'PDF já cadastrado: '.$doc['path']);
-            if(file_exists($root.'/'.$doc['path']))reject(409,'Arquivo já existe na hospedagem: '.$doc['path']);
+            // Um PDF órfão de publicação anterior pode ser reaproveitado apenas
+            // se o envio novo for idêntico; nunca sobrescrever um arquivo existente.
         }
         if($folder!=='')addFolder($c,$id,$year,$folder);
-        $staged=[];$written=[];
+        $staged=[];$written=[];$reused=[];
         try{
             $targetDir=safeDirectory($root.'/acervo',$id.'/'.$year.($folder!==''?'/'.$folder:''));
             // Primeiro mover para um nome imprevisível e sem extensão
             // executável, ainda não listado no catálogo nem publicado.
-            foreach($docs as $doc){
+            foreach($docs as $index=>$doc){
+                $dest=$targetDir.'/'.basename($doc['path']);
+                if(is_link($dest))throw new UploadValidationError(400,'Caminho simbólico não autorizado.');
+                if(file_exists($dest)){
+                    if(!is_file($dest)||@hash_file('sha256',$dest)!==$doc['sha256'])
+                        throw new UploadValidationError(409,'Arquivo já existe com conteúdo diferente: '.$doc['path'].'. Não foi sobrescrito.');
+                    validateStagedPdf($dest,$doc['name'],$doc['sha256']);
+                    $reused[$index]=true;
+                    continue;
+                }
                 $stage=$targetDir.'/.evm-upload-'.bin2hex(random_bytes(16)).'.tmp';
-                if(!move_uploaded_file($doc['tmp'],$stage)){
+                if(!@move_uploaded_file($doc['tmp'],$stage)){
                     // Algumas implementações podem deixar um arquivo parcial.
                     @unlink($stage);
                     throw new UploadValidationError(500,'A hospedagem não conseguiu mover o upload de '.$doc['name'].' para a pasta do acervo. Verifique as permissões de escrita.');
                 }
-                $staged[]=$stage;
+                $staged[$index]=$stage;
                 @chmod($stage,0600);
                 validateStagedPdf($stage,$doc['name'],$doc['sha256']);
             }
             // Publicar os PDFs somente depois que TODOS passaram na
             // verificação. Nenhum arquivo parcialmente recebido é aceito.
             foreach($docs as $index=>$doc){
+                if(isset($reused[$index]))continue;
                 $dest=$targetDir.'/'.basename($doc['path']);
-                if(file_exists($dest)||!rename($staged[$index],$dest))
+                if(file_exists($dest)||!@rename($staged[$index],$dest))
                     throw new UploadValidationError(500,'Não foi possível concluir a publicação de '.$doc['name'].' na pasta do acervo.');
                 @chmod($dest,0644);
                 $written[]=$dest;
