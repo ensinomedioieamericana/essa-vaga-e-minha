@@ -424,8 +424,11 @@ if($action==='pdf'){
             // executável, ainda não listado no catálogo nem publicado.
             foreach($docs as $doc){
                 $stage=$targetDir.'/.evm-upload-'.bin2hex(random_bytes(16)).'.tmp';
-                if(!move_uploaded_file($doc['tmp'],$stage))
+                if(!move_uploaded_file($doc['tmp'],$stage)){
+                    // Algumas implementações podem deixar um arquivo parcial.
+                    @unlink($stage);
                     throw new UploadValidationError(500,'A hospedagem não conseguiu mover o upload de '.$doc['name'].' para a pasta do acervo. Verifique as permissões de escrita.');
+                }
                 $staged[]=$stage;
                 @chmod($stage,0600);
                 validateStagedPdf($stage,$doc['name'],$doc['sha256']);
