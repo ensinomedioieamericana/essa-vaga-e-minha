@@ -13,10 +13,33 @@
       if(label)label.textContent=session.username||'Administrador';
       const logout=document.getElementById('painel-sair');
       if(logout)logout.addEventListener('click',async()=>{
+        if(logout.disabled)return;
         logout.disabled=true;
-        try{await EVM_LOCAL.request('logout',{method:'POST',data:{}})}
-        catch(e){alert(e.message)}
-        finally{location.replace('./painel-login.html')}
+        const originalText=logout.textContent;
+        logout.textContent='Saindo…';
+        try{
+          // A sessão PHP pode ter sido renovada em outra aba. Buscar o token
+          // CSRF atual antes do POST evita usar um token antigo de login.
+          const current=await EVM_LOCAL.status();
+          if(!current.authenticated){toLogin();return}
+          await EVM_LOCAL.request('logout',{method:'POST',data:{}});
+          toLogin();
+        }catch(error){
+          // Em caso de rotação de sessão entre a consulta e a saída,
+          // atualizar o token e tentar o encerramento mais uma vez.
+          try{
+            const current=await EVM_LOCAL.status();
+            if(!current.authenticated){toLogin();return}
+            await EVM_LOCAL.request('logout',{method:'POST',data:{}});
+            toLogin();
+            return;
+          }catch(retryError){
+            // Não afirmar que saiu se o servidor não confirmou o logout.
+            alert('Não foi possível encerrar a sessão no servidor: '+retryError.message);
+            logout.disabled=false;
+            logout.textContent=originalText;
+          }
+        }
       });
     };
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});
