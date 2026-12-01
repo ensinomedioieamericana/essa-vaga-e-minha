@@ -1,0 +1,412 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Essa Vaga É Minha! — API local de administração (PHP 8.0+).
+ *
+ * Publica apenas arquivos do próprio site, nunca no GitHub:
+ *   gestao-dados.js, acesso-alunos.json, acervo-dados.js, acervo/**/*.pdf
+ *
+ * INSTALAÇÃO OBRIGATÓRIA: criar api/config.local.php somente no servidor
+ * (não enviar ao repositório), a partir de config.example.php.
+ * Sem usuários configurados a API falha fechada (HTTP 503).
+ */
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Pragma: no-cache');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: same-origin');
+header('X-Frame-Options: DENY');
+
+function respond(int $code, array $body): never {
+    http_response_code($code);
+    echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+function reject(int $code, string $message): never { respond($code, ['ok'=>false, 'error'=>$message]); }
+function requireMethod(string $method): void {
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== $method) reject(405, 'Método não permitido.');
+}
+function readJson(int $max=2097152): array {
+    $length=(int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($length>$max) reject(413,'Dados acima do limite permitido.');
+    $raw=file_get_contents('php://input',false,null,0,$max+1);
+    if ($raw===false || strlen($raw)>$max) reject(413,'Envio grande demais.');
+    try { $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR); }
+    catch (Throwable $e) { reject(400,'JSON inválido.'); }
+    if (!is_array($data) || array_is_list($data)) reject(400,'Corpo da requisição inválido.');
+    return $data;
+}
+function jsonFile(string $path): array {
+    $raw=@file_get_contents($path);
+    if ($raw===false) reject(500,'Não foi possível ler o arquivo local: '.basename($path));
+    try { $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR); }
+    catch (Throwable $e) { reject(500,'Arquivo JSON inválido: '.basename($path)); }
+    if (!is_array($data)) reject(500,'Arquivo JSON incompatível.');
+    return $data;
+}
+function sourceFile(string $path, string $variable): array {
+    $raw=@file_get_contents($path);
+    if ($raw===false) reject(500,'Não foi possível ler '.basename($path));
+    $pattern='/window\.' . preg_quote($variable,'/') . '\s*=\s*(\{[\s\S]*\})\s*;\s*$/';
+    if (!preg_match($pattern,$raw,$matches)) reject(500,'Formato de catálogo incompatível em '.basename($path));
+    try { $data=json_decode($matches[1],true,512,JSON_THROW_ON_ERROR); }
+    catch (Throwable $e) { reject(500,'Dados inválidos em '.basename($path)); }
+    if (!is_array($data) || (int)($data['version']??0)!==1) reject(500,'Versão do catálogo incompatível.');
+    return [$raw,$data];
+}
+function renderSource(string $variable,array $data): string {
+    $flags=JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|
+           JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE;
+    $json=json_encode($data,$flags);
+    if ($json===false) reject(400,'Não foi possível codificar os dados.');
+    return '/* Dados públicos administrados pelo Painel local do Instituto. */'."\n".
+        'window.'.$variable.' = '.$json.";\n";
+}
+function atomicWrite(string $path,string $source): void {
+    $folder=dirname($path);
+    if (!is_dir($folder) || !is_writable($folder)) reject(500,'A pasta de publicação não tem permissão de escrita: '.basename($folder));
+    $tmp=tempnam($folder,'.evm-');
+    if ($tmp===false) reject(500,'Não foi possível preparar o arquivo temporário.');
+    try {
+        if (file_put_contents($tmp,$source,LOCK_EX)!==strlen($source)) reject(500,'Falha ao gravar os dados no servidor.');
+        @chmod($tmp,0644);
+        if (!rename($tmp,$path)) reject(500,'Falha ao publicar o arquivo no servidor.');
+    } finally { if (is_file($tmp)) @unlink($tmp); }
+}
+function withLock(callable $callback): mixed {
+    $key=hash('sha256',__DIR__);
+    $handle=@fopen(sys_get_temp_dir().'/evm-local-'.$key.'.lock','c');
+    if (!$handle || !flock($handle,LOCK_EX)) reject(500,'Não foi possível bloquear publicações simultâneas.');
+    try { return $callback(); }
+    finally { flock($handle,LOCK_UN); fclose($handle); }
+}
+function expectedHash(string $current,array $request): void {
+    if (empty($request['expected_hash']) || !is_string($request['expected_hash']) ||
+        !hash_equals(hash('sha256',$current),$request['expected_hash']))
+        reject(409,'O conteúdo foi alterado por outra pessoa. Recarregue o Painel antes de salvar.');
+}
+function normalizeYear(mixed $value): string {
+    $s=(string)$value;
+    if (!preg_match('/^(19|20)\d{2}$/D',$s) || (int)$s<1990 || (int)$s>2099)
+        reject(400,'Ano de prova inválido.');
+    return $s;
+}
+function requireFolder(mixed $value,bool $allowEmpty=true): string {
+    $folder=(string)$value;
+    if ($allowEmpty && $folder==='')return '';
+    if (strlen($folder)>320 || !preg_match('/^[a-z0-9-]+(?:\/[a-z0-9-]+){0,3}$/D',$folder))
+        reject(400,'Nome da pasta inválido. Utilize até quatro níveis, com letras, números e hífens.');
+    return $folder;
+}
+function institution(array $catalog,string $id): array {
+    foreach ($catalog['institutions'] as $entry)
+        if (($entry['id']??'')===$id) return $entry;
+    reject(400,'Vestibular não encontrado no catálogo.');
+}
+function addFolder(array &$catalog,string $id,string $year,string $folder): void {
+    foreach ($catalog['institutions'] as &$entry) {
+        if (($entry['id']??'')!==$id)continue;
+        if (!isset($entry['folders']) || !is_array($entry['folders']))$entry['folders']=[];
+        if (!isset($entry['folders'][$year]) || !is_array($entry['folders'][$year]))$entry['folders'][$year]=[];
+        $segments=explode('/',$folder);
+        for ($i=1;$i<=count($segments);$i++)
+            $entry['folders'][$year][]=implode('/',array_slice($segments,0,$i));
+        $entry['folders'][$year]=array_values(array_unique($entry['folders'][$year]));
+        sort($entry['folders'][$year],SORT_STRING);
+        return;
+    }
+    reject(400,'Vestibular não encontrado.');
+}
+function safeDirectory(string $acervo,string $subpath): string {
+    if (!is_dir($acervo) || is_link($acervo)) reject(500,'A pasta acervo não está disponível com segurança.');
+    $path=$acervo;
+    foreach (explode('/',$subpath) as $segment) {
+        if (!preg_match('/^[a-z0-9-]+$/D',$segment))reject(400,'Pasta inválida.');
+        $path.='/'.$segment;
+        if (is_link($path))reject(400,'Caminhos simbólicos não são permitidos no acervo.');
+        if (!is_dir($path) && !mkdir($path,0755))reject(500,'Não foi possível criar a pasta do acervo.');
+        if (!is_dir($path))reject(500,'O caminho escolhido não é uma pasta.');
+    }
+    return $path;
+}
+function requireAdmin(): string {
+    $name=$_SESSION['evm_admin']??null;
+    $start=$_SESSION['evm_login_at']??null;
+    if (!is_string($name)||!is_int($start)||time()-$start>7200) {
+        unset($_SESSION['evm_admin'],$_SESSION['evm_login_at']);
+        reject(401,'Sessão administrativa expirada. Entre novamente.');
+    }
+    return $name;
+}
+function requireCsrf(array $payload=[]): void {
+    $token=$_SERVER['HTTP_X_CSRF_TOKEN']??($payload['csrf']??'');
+    if (!is_string($token)||!hash_equals((string)($_SESSION['evm_csrf']??''),$token))
+        reject(403,'Sessão inválida. Recarregue a página para tentar novamente.');
+    $origin=$_SERVER['HTTP_ORIGIN']??'';
+    if ($origin!=='') {
+        $host=parse_url($origin,PHP_URL_HOST);
+        $serverHost=explode(':',$_SERVER['HTTP_HOST']??'')[0];
+        if (!is_string($host)||strcasecmp($host,$serverHost)!==0)
+            reject(403,'Origem não autorizada.');
+    }
+}
+function currentConfig(): array {
+    $file=__DIR__.'/config.local.php';
+    if (!is_file($file))reject(503,'API local não configurada. O Felipe precisa criar api/config.local.php no servidor do Instituto.');
+    $cfg=require $file;
+    if (!is_array($cfg)||!isset($cfg['users'])||!is_array($cfg['users'])||count($cfg['users'])===0)
+        reject(503,'Não há contas administrativas configuradas no servidor.');
+    return $cfg;
+}
+function rateLimit(string $ip,bool $checkOnly): void {
+    $name=sys_get_temp_dir().'/evm-login-attempts-'.hash('sha256',__DIR__.'|'.$ip).'.json';
+    $fp=@fopen($name,'c+');
+    if (!$fp)return;
+    try {
+        if (!flock($fp,LOCK_EX))return;
+        $stored=json_decode(stream_get_contents($fp),true);
+        $stored=is_array($stored)?$stored:[];
+        $recent=array_values(array_filter($stored,fn($t)=>is_int($t)&&$t>time()-900));
+        if(count($recent)>=6)reject(429,'Muitas tentativas. Aguarde 15 minutos para tentar novamente.');
+        if (!$checkOnly) {
+            $recent[]=time();ftruncate($fp,0);rewind($fp);fwrite($fp,json_encode($recent));fflush($fp);
+        }
+    } finally {flock($fp,LOCK_UN);fclose($fp);}
+}
+function clearRateLimit(string $ip): void {
+    @unlink(sys_get_temp_dir().'/evm-login-attempts-'.hash('sha256',__DIR__.'|'.$ip).'.json');
+}
+
+// Configurar cookies SOMENTE HTTPS para não expor credenciais de administração.
+$https=(!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS'])!=='off')
+    || (($_SERVER['SERVER_PORT']??'')==='443');
+if (!$https && !in_array($_SERVER['HTTP_HOST']??'', ['localhost','127.0.0.1','localhost:8000'],true))
+    reject(503,'O login administrativo exige HTTPS habilitado no servidor.');
+$cookiePath=rtrim(dirname(dirname($_SERVER['SCRIPT_NAME']??'/api/index.php')),'/');
+if($cookiePath==='')$cookiePath='/';
+if(!str_ends_with($cookiePath,'/'))$cookiePath.='/';
+ini_set('session.use_strict_mode','1');
+ini_set('session.use_only_cookies','1');
+session_name('EVM_EDITOR_SESS');
+session_set_cookie_params(['lifetime'=>0,'path'=>$cookiePath,'secure'=>$https,'httponly'=>true,'samesite'=>'Strict']);
+session_start();
+if(!isset($_SESSION['evm_csrf']) || !is_string($_SESSION['evm_csrf']))
+    $_SESSION['evm_csrf']=bin2hex(random_bytes(32));
+
+$action=(string)($_GET['action']??'');
+$method=(string)($_SERVER['REQUEST_METHOD']??'GET');
+$config=currentConfig();
+$root=realpath(dirname(__DIR__));
+if(!$root)reject(500,'Pasta do aplicativo indisponível.');
+
+if ($action==='status') {
+    requireMethod('GET');
+    $name=$_SESSION['evm_admin']??null;$started=$_SESSION['evm_login_at']??null;
+    $valid=is_string($name)&&is_int($started)&&time()-$started<=7200&&array_key_exists($name,$config['users']);
+    respond(200,['ok'=>true,'authenticated'=>$valid,'username'=>$valid?$name:null,'csrf'=>$_SESSION['evm_csrf']]);
+}
+if ($action==='login') {
+    requireMethod('POST');
+    $body=readJson(8192);requireCsrf($body);
+    $username=(string)($body['username']??'');
+    $password=(string)($body['password']??'');
+    if(strlen($username)>80||strlen($password)>512)reject(400,'Credenciais inválidas.');
+    $ip=(string)($_SERVER['REMOTE_ADDR']??'unknown');
+    rateLimit($ip,true);
+    $hash=$config['users'][$username]??null;
+    if (!is_string($hash)||!password_verify($password,$hash)) {
+        rateLimit($ip,false);
+        reject(401,'Usuário ou senha incorretos.');
+    }
+    clearRateLimit($ip);
+    session_regenerate_id(true);
+    $_SESSION['evm_admin']=$username;
+    $_SESSION['evm_login_at']=time();
+    $_SESSION['evm_csrf']=bin2hex(random_bytes(32));
+    respond(200,['ok'=>true,'authenticated'=>true,'username'=>$username,'csrf'=>$_SESSION['evm_csrf']]);
+}
+if($action==='logout'){
+    requireMethod('POST');
+    $data=readJson(4096);requireCsrf($data);requireAdmin();
+    $_SESSION=[];session_regenerate_id(true);
+    $_SESSION['evm_csrf']=bin2hex(random_bytes(32));
+    respond(200,['ok'=>true]);
+}
+
+$admin=requireAdmin();
+if($method==='POST')requireCsrf();
+
+if($action==='gestao' || $action==='catalogo'){
+    $isGestao=$action==='gestao';
+    $path=$root.'/'.($isGestao?'gestao-dados.js':'acervo-dados.js');
+    $variable=$isGestao?'EVM_GESTAO':'EVM_ACERVO';
+    if($method==='GET'){
+        [$source,$state]=sourceFile($path,$variable);
+        respond(200,['ok'=>true,'data'=>$state,'hash'=>hash('sha256',$source)]);
+    }
+    requireMethod('POST');
+    $body=readJson();
+    if($action==='catalogo')reject(405,'Catálogo é atualizado pelos recursos de pastas e PDFs.');
+    if(!isset($body['data'])||!is_array($body['data'])||
+       (int)($body['data']['version']??0)!==1||
+       !isset($body['data']['calendar'],$body['data']['notes'],$body['data']['olympiads'],$body['data']['notices']))
+        reject(400,'Dados de gestão incompatíveis.');
+    withLock(function() use($path,$variable,$body):void {
+        [$source,$old]=sourceFile($path,$variable);
+        expectedHash($source,$body);
+        atomicWrite($path,renderSource($variable,$body['data']));
+    });
+    respond(200,['ok'=>true,'message'=>'Conteúdo salvo diretamente no site do Instituto.']);
+}
+if($action==='senha'){
+    $path=$root.'/acesso-alunos.json';
+    if($method==='GET'){
+        $raw=@file_get_contents($path);
+        if($raw===false)reject(500,'Não foi possível ler a configuração da senha.');
+        respond(200,['ok'=>true,'data'=>jsonFile($path),'hash'=>hash('sha256',$raw)]);
+    }
+    requireMethod('POST');
+    $body=readJson(8192);
+    $password=$body['password']??null;
+    if(!is_string($password)||$password===''||strlen($password)>1024)
+        reject(400,'Informe uma senha coletiva válida.');
+    $data=withLock(function()use($path,$body,$password,$admin):array {
+        $raw=@file_get_contents($path);
+        if($raw===false)reject(500,'Não foi possível ler a configuração atual.');
+        expectedHash($raw,$body);
+        $data=jsonFile($path);
+        if(($data['version']??null)!==1||($data['purpose']??'')!=='senha-coletiva-alunos')
+            reject(500,'Configuração de acesso incompatível.');
+        $salt=random_bytes(16);
+        $data['configured']=true;
+        $data['student_login_enabled']=true;
+        $data['algorithm']='PBKDF2-SHA256';
+        $data['iterations']=210000;
+        $data['salt']=bin2hex($salt);
+        $data['hash']=hash_pbkdf2('sha256',$password,$salt,210000,64,false);
+        $data['updated_at']=gmdate('c');
+        $data['updated_by']=$admin;
+        atomicWrite($path,json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR)."\n");
+        return $data;
+    });
+    respond(200,['ok'=>true,'data'=>$data,'message'=>'Senha coletiva atualizada diretamente no servidor.']);
+}
+if($action==='pasta'){
+    requireMethod('POST');
+    $body=readJson(8192);
+    $id=(string)($body['institution']??'');
+    $year=normalizeYear($body['year']??'');
+    $folder=requireFolder($body['folder']??'',false);
+    $catalogPath=$root.'/acervo-dados.js';
+    $catalog=withLock(function()use($root,$catalogPath,$id,$year,$folder,$body):array{
+        [$source,$c]=sourceFile($catalogPath,'EVM_ACERVO');
+        expectedHash($source,$body);
+        institution($c,$id);
+        if(in_array($folder,$c['institutions'][array_search($id,array_column($c['institutions'],'id'))]['folders'][$year]??[],true))
+            reject(409,'Esta pasta já existe no catálogo.');
+        safeDirectory($root.'/acervo',$id.'/'.$year.'/'.$folder);
+        addFolder($c,$id,$year,$folder);
+        atomicWrite($catalogPath,renderSource('EVM_ACERVO',$c));
+        return $c;
+    });
+    respond(200,['ok'=>true,'data'=>$catalog,'message'=>'Pasta criada no servidor e adicionada ao catálogo.']);
+}
+if($action==='pdf'){
+    requireMethod('POST');
+    // multipart/form-data: maximo 60 MB em arquivos, 20 MB por PDF.
+    $id=(string)($_POST['institution']??'');
+    $year=normalizeYear($_POST['year']??'');
+    $folder=requireFolder($_POST['folder']??'',true);
+    $type=(string)($_POST['type']??'automatico');
+    if(!in_array($type,['automatico','prova','gabarito','resolucao','outro'],true))
+        reject(400,'Tipo de arquivo inválido.');
+    $title=trim((string)($_POST['title']??''));
+    if(mb_strlen($title)>160)reject(400,'Título muito longo.');
+    $expected=(string)($_POST['expected_hash']??'');
+    $paths=json_decode((string)($_POST['paths']??''),true);
+    if(!is_array($paths)||!array_is_list($paths))reject(400,'Lista de arquivos inválida.');
+    $upload=$_FILES['files']??null;
+    if(!$upload||!is_array($upload['name']??null))reject(400,'Selecione os arquivos PDF.');
+    $names=$upload['name'];$temps=$upload['tmp_name'];$sizes=$upload['size'];$errors=$upload['error'];
+    if(!count($names)||count($names)>15||count($paths)!==count($names))
+        reject(400,'Quantidade de PDFs inválida (máximo 15 por envio).');
+    if($title!==''&&count($names)!==1)reject(400,'Título personalizado requer um único PDF.');
+    $total=0;$docs=[];$seen=[];
+    for($i=0;$i<count($names);$i++){
+        if(($errors[$i]??null)!==UPLOAD_ERR_OK)reject(400,'Falha ao receber o PDF. Confira upload_max_filesize e post_max_size do PHP.');
+        $size=(int)($sizes[$i]??0);
+        if($size<=0||$size>20971520)reject(400,'Cada PDF deve ter até 20 MB.');
+        $total+=$size;
+        if($total>62914560)reject(413,'O envio total deve ter até 60 MB.');
+        $name=(string)$names[$i];$relative=(string)$paths[$i];
+        if(!preg_match('/\.pdf$/iD',$name)||!preg_match('/^[a-z0-9-]+\.pdf$/D',basename($relative)))
+            reject(400,'Extensão ou nome do PDF inválido.');
+        $prefix='acervo/'.$id.'/'.$year.'/'.($folder!==''?$folder.'/':'');
+        if(!str_starts_with($relative,$prefix)||substr($relative,strlen($prefix))!==basename($relative)||
+           isset($seen[$relative]))reject(400,'Caminho do PDF não autorizado.');
+        $seen[$relative]=true;
+        $tmp=(string)($temps[$i]??'');
+        if(!is_uploaded_file($tmp))reject(400,'Arquivo temporário inválido.');
+        $h=@fopen($tmp,'rb');$magic=$h?fread($h,5):'';if($h)fclose($h);
+        if($magic!=='%PDF-')reject(400,'O arquivo enviado não é um PDF válido.');
+        $docs[]=['tmp'=>$tmp,'name'=>$name,'path'=>$relative,'size'=>$size];
+    }
+    $catalogPath=$root.'/acervo-dados.js';
+    $result=withLock(function()use($root,$catalogPath,$id,$year,$folder,$type,$title,$expected,$docs):array{
+        [$source,$c]=sourceFile($catalogPath,'EVM_ACERVO');
+        expectedHash($source,['expected_hash'=>$expected]);
+        $inst=institution($c,$id);
+        $existing=$inst['years'][$year]??[];
+        foreach($docs as $doc) {
+            foreach($existing as $e)
+                if(($e['file']??'')===$doc['path']&&!($e['pending']??false))
+                    reject(409,'PDF já cadastrado: '.$doc['path']);
+            if(file_exists($root.'/'.$doc['path']))reject(409,'Arquivo já existe na hospedagem: '.$doc['path']);
+        }
+        if($folder!=='')addFolder($c,$id,$year,$folder);
+        $written=[];
+        try{
+            $targetDir=safeDirectory($root.'/acervo',$id.'/'.$year.($folder!==''?'/'.$folder:''));
+            foreach($docs as $doc) {
+                $dest=$targetDir.'/'.basename($doc['path']);
+                if(!move_uploaded_file($doc['tmp'],$dest))
+                    reject(500,'Não foi possível salvar o PDF no servidor.');
+                @chmod($dest,0644);
+                $written[]=$dest;
+            }
+            foreach($c['institutions'] as &$item){
+                if(($item['id']??'')!==$id)continue;
+                if(!isset($item['years'])||!is_array($item['years']))$item['years']=[];
+                if(!isset($item['years'][$year]))$item['years'][$year]=[];
+                foreach($docs as $doc) {
+                    $determined=$type;
+                    if($determined==='automatico'){
+                        $n=strtolower($doc['name']);
+                        $determined=str_contains($n,'gabarito')?'gabarito':
+                            (preg_match('/resposta|resoluc|coment|correc/',$n)?'resolucao':'prova');
+                    }
+                    $name=$title!==''?$title:trim(preg_replace('/[_-]+/',' ',preg_replace('/\.pdf$/i','',$doc['name'])));
+                    $row=['title'=>$item['name'].' '.$year.' · '.($folder!==''?str_replace('/',' / ',$folder).' · ':'').$name,
+                        'type'=>$determined,'file'=>$doc['path'],'size'=>$doc['size']];
+                    $updated=false;
+                    foreach($item['years'][$year] as &$existing){
+                        if(($existing['file']??'')===$doc['path']&&($existing['pending']??false)){$existing=$row;$updated=true;break;}
+                    }
+                    unset($existing);
+                    if(!$updated)$item['years'][$year][]=$row;
+                }
+                uksort($item['years'],fn($a,$b)=>(int)$b<=>(int)$a);
+                break;
+            }
+            unset($item);
+            atomicWrite($catalogPath,renderSource('EVM_ACERVO',$c));
+        } catch(Throwable $error) {
+            foreach($written as $file)@unlink($file);
+            throw $error;
+        }
+        return $c;
+    });
+    respond(200,['ok'=>true,'data'=>$result,'message'=>count($docs).' PDF(s) salvo(s) diretamente no servidor.']);
+}
+reject(404,'Recurso administrativo não encontrado.');
