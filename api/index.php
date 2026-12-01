@@ -355,9 +355,20 @@ if($action==='pdf'){
         $seen[$relative]=true;
         $tmp=(string)($temps[$i]??'');
         if(!is_uploaded_file($tmp))reject(400,'O servidor não reconheceu o arquivo temporário de '.$name.'.');
-        $receivedSize=@filesize($tmp);
-        if($receivedSize===false||$receivedSize!==$size)
-            reject(400,'O arquivo '.$name.' chegou incompleto ao servidor. Tente enviá-lo novamente.');
+
+        // Na hospedagem compartilhada, filesize() pode consultar metadados
+        // inconsistentes para arquivos temporarios do PHP. O SHA-256 do
+        // conteudo efetivamente recebido e a verificacao confiavel do upload.
+        if($hashes===null)
+            reject(400,'Atualize o Painel do Editor (Ctrl+Shift+R) antes de enviar PDFs. A verificação de integridade é obrigatória.');
+        $expectedSha=$hashes[$i];
+        if(!is_string($expectedSha)||!preg_match('/^[a-f0-9]{64}$/D',$expectedSha))
+            reject(400,'Código de integridade do PDF inválido.');
+        $actualSha=@hash_file('sha256',$tmp);
+        if(!is_string($actualSha))
+            reject(500,'O PHP não conseguiu ler o arquivo temporário de '.$name.'. Verifique as permissões da hospedagem.');
+        if(!hash_equals($expectedSha,$actualSha))
+            reject(400,'O conteúdo de '.$name.' chegou diferente do arquivo original (verificação SHA-256). O servidor pode estar alterando ou interrompendo o upload; encaminhe este erro ao suporte da hospedagem.');
 
         // PDF: cabecalho %PDF-1.x ou %PDF-2.0. Alguns geradores deixam BOM/
         // espacos antes do cabecalho, aceitos pela especificacao no inicio do arquivo.
@@ -374,15 +385,6 @@ if($action==='pdf'){
             reject(400,'O servidor recebeu '.$name.' com cabeçalho inválido (hex: '.$sample.'). Esperado: 255044462d (PDF). Verifique se algum filtro da hospedagem altera o upload.');
         }
 
-        // Conferir a integridade do PDF recebido com o arquivo original do navegador.
-        if($hashes!==null){
-            $expectedSha=$hashes[$i];
-            if(!is_string($expectedSha)||!preg_match('/^[a-f0-9]{64}$/D',$expectedSha))
-                reject(400,'Código de integridade do PDF inválido.');
-            $actualSha=@hash_file('sha256',$tmp);
-            if(!is_string($actualSha)||!hash_equals($expectedSha,$actualSha))
-                reject(400,'O conteúdo de '.$name.' foi alterado durante o envio. Contate o suporte da hospedagem.');
-        }
         $docs[]=['tmp'=>$tmp,'name'=>$name,'path'=>$relative,'size'=>$size];
     }
     $catalogPath=$root.'/acervo-dados.js';
