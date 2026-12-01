@@ -147,6 +147,20 @@ async function latestCatalog(){
  catalogHash=response.hash;
  return response;
 }
+// Validação antes de transmitir: evita enviar arquivo incorreto e compara SHA-256 no PHP.
+async function fileFingerprint(file){
+ const sample=new Uint8Array(await file.slice(0,1024).arrayBuffer());
+ const startBytes=Array.from(sample,b=>String.fromCharCode(b)).join('');
+ const start=startBytes.indexOf('%PDF-');
+ const prefix=start>=0?sample.slice(0,start):sample;
+ const cleanPrefix=Array.from(prefix).every((b,i)=>[0,9,10,13,32].includes(b)||
+   (prefix.length>=3&&i<3&&prefix[0]===239&&prefix[1]===187&&prefix[2]===191));
+ if(start<0||!cleanPrefix||!/^%PDF-[0-9]\\.[0-9]/.test(startBytes.slice(start)))
+  throw Error('O arquivo '+file.name+' não contém um cabeçalho PDF válido. Confira o documento.');
+ if(!window.crypto?.subtle)throw Error('A verificação de PDFs requer conexão segura (HTTPS).');
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()));
+ return Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+}
 async function publishLocal(task){
  if(!catalogHash)throw Error('O catálogo do servidor ainda não foi carregado.');
  if(task.kind==='folder'){
@@ -162,7 +176,12 @@ async function publishLocal(task){
  form.append('type',task.type);
  form.append('title',task.title);
  form.append('paths',JSON.stringify(task.items.map(item=>item.path)));
- for(const item of task.items)form.append('files[]',item.file,item.file.name);
+ const checksums=[];
+ for(const item of task.items){
+  checksums.push(await fileFingerprint(item.file));
+  form.append('files[]',item.file,item.file.name);
+ }
+ form.append('checksums',JSON.stringify(checksums));
  return EVM_LOCAL.request('pdf',{method:'POST',form});
 }
 async function startAction(kind){
