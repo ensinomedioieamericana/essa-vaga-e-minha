@@ -280,7 +280,8 @@ function publicPdfReady(string $path): bool {
     } finally { fclose($handle); }
 }
 function scanPublicPdfs(string $directory,string $relative,int $depth,array &$found,int &$budget): void {
-    if($depth>4||is_link($directory)||!is_dir($directory)||!is_readable($directory))return;
+    if($depth>4||is_link($directory)||!is_dir($directory))return;
+    if(!is_readable($directory))throw new RuntimeException('Sem permissão de leitura em uma pasta do acervo.');
     $entries=@scandir($directory);
     if($entries===false)throw new RuntimeException('Falha de leitura do acervo.');
     foreach($entries as $name){
