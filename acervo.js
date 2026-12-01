@@ -2,8 +2,22 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const catalog=window.EVM_ACERVO;
-if(!catalog||catalog.version!==1||!Array.isArray(catalog.institutions)){document.body.append(document.createTextNode('Não foi possível carregar o catálogo de provas.'));return}
-const institutions=catalog.institutions;
+let institutions=catalog?.version===1&&Array.isArray(catalog.institutions)?catalog.institutions:[];
+let refreshing=false;
+const catalogStatus=$('catalog-status');
+async function readLiveCatalog(){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),10000);
+ try{
+  const res=await fetch('./api/index.php?action=acervo-publico&evm_nocache='+Date.now().toString(36),
+   {cache:'no-store',signal:controller.signal,headers:{Accept:'application/json'}});
+  if(!res.ok)throw Error('HTTP '+res.status);
+  const result=await res.json();
+  if(!result.ok||result.data?.version!==1||!Array.isArray(result.data.institutions)||!result.data.institutions.length)
+   throw Error('Catálogo inválido');
+  return result.data.institutions;
+ }finally{clearTimeout(timer)}
+}
 const q=new URLSearchParams(location.search);
 const validId=id=>institutions.find(x=>x.id===id);
 let current=validId(q.get('prova'))||institutions[0];
@@ -309,11 +323,36 @@ function render(){
  $('acervo-subtitle').textContent=['enem','famerp'].includes(current.id)?'Explore o acervo de '+current.name+'. Selecione o ano e escolha o 1º ou o 2º dia para consultar as provas e os gabaritos.':'Explore o acervo de '+current.name+'. Selecione o ano e a fase para acessar provas, gabaritos e materiais PDF dentro do site.';
  renderInstitutions();renderYears();renderPhases();renderFolders();renderFiles();
 }
-const initialYears=yearsOf(current);
+function applySelection(params){
+ current=validId(params.get('prova'))||institutions[0];
+ if(!current)return;
+ const initialYears=yearsOf(current);
 currentYear=initialYears.includes(q.get('ano'))?q.get('ano'):initialYears[0]||null;
 const allowedInitialStages=stagesOf(current,currentYear);
 currentPhase=allowedInitialStages.includes(q.get('fase'))?q.get('fase'):(['enem','famerp'].includes(current.id)?(allowedInitialStages[0]||null):null);
 const requestedFolder=q.get('pasta')||'';
 currentFolder=currentPhase&&/^[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(requestedFolder)&&folderPaths(current,currentYear).includes((currentPhase==='raiz'?'':currentPhase+'/')+requestedFolder)?requestedFolder:'';
-render();updateQuery();
+ render();updateQuery();
+}
+async function refreshCatalog(initial=false){
+ if(refreshing)return;
+ refreshing=true;
+ const button=$('catalog-refresh');
+ button.disabled=true;
+ catalogStatus.textContent='Consultando os PDFs do servidor…';
+ try{
+  const next=await readLiveCatalog();
+  const params=initial?q:new URLSearchParams(location.search);
+  institutions=next;
+  applySelection(params);
+  catalogStatus.textContent='Acervo atualizado diretamente do servidor.';
+ }catch(error){
+  if(initial&&institutions.length)applySelection(q);
+  catalogStatus.textContent=institutions.length?'Consulta automática indisponível. Exibindo o último catálogo carregado.':'Não foi possível carregar o catálogo. Tente atualizar.';
+ }finally{refreshing=false;button.disabled=false}
+}
+$('catalog-refresh').addEventListener('click',()=>refreshCatalog());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('pdf-dialog').open)refreshCatalog()});
+window.addEventListener('pageshow',event=>{if(event.persisted)refreshCatalog()});
+refreshCatalog(true);
 })();
