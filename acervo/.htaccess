@@ -1,0 +1,5 @@
+# Arquivos temporários de upload nunca devem ser servidos aos visitantes.
+# PDFs publicados continuam acessíveis normalmente.
+<FilesMatch "^\.evm-upload-[a-f0-9]{32}\.tmp$">
+    Require all denied
+</FilesMatch>
