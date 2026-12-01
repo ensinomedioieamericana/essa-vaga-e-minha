@@ -114,3 +114,19 @@ Depois de atualizar, recarregue o Painel com `Ctrl+Shift+R`. Se persistir, no Ch
 Navegador do administrador → painel-login.html → painel-api.js → API PHP em api/index.php → arquivos locais do site → alunos consultam as mudanças.
 
 Nenhum token GitHub é solicitado, transmitido ou utilizado pelo Painel.
+
+
+## Diagnóstico de publicação do Banco de Provas — revisão 01/12/2026
+
+Atualizar por FTP apenas o código: `api/index.php`, `painel-acervo.js` e `painel.html`.
+Não substituir os dados do servidor: `acervo-dados.js`, `gestao-dados.js`, `acesso-alunos.json`, `api/config.local.php` ou os PDFs existentes.
+
+1. Entre no Painel, selecione vestibular, ano e pasta. Clique em **Diagnosticar acervo**.
+2. O diagnóstico autenticado realiza operações temporárias reais de criação, leitura, renomeação e limpeza na raiz do aplicativo e no destino escolhido (ou no ancestral existente, se a pasta ainda não existir). Não altera catálogo, senha nem documentos.
+3. Se houver falhas, conferir o usuário efetivo do PHP, proprietário/grupo, permissões e ACL do catálogo, raiz e subpastas do acervo; não usar 777. Se a pasta de destino ainda não existir, o teste do ancestral não garante que a hospedagem permita criar a pasta final.
+4. O diagnóstico informa os PDFs cadastrados, registros sem arquivos legíveis e PDFs sem registro na pasta selecionada. Não exclua arquivos órfãos: se for enviado o mesmo PDF com mesmo caminho e SHA-256, a API pode reaproveitá-lo e completar o cadastro. Arquivos com conteúdo diferente não são sobrescritos.
+5. Publicar um PDF pequeno e conferir a confirmação de catálogo e links públicos. A confirmação HTTP HEAD verifica status e tipo do recurso, não substitui a abertura real do PDF em outro dispositivo. Se o servidor não aceitar HEAD, verificar abertura manualmente.
+6. A correção evita sair da transação antes da limpeza dos PDFs recém-publicados se falhar a gravação do catálogo. Os arquivos previamente existentes são preservados.
+7. Se o catálogo for legível pela API mas a leitura HTTP pública divergir, conferir cache/CDN, regras de redirecionamento e se os caminhos da publicação correspondem à mesma raiz pública. O catálogo não deve ser servido com cache prolongado.
+
+A validação de permissões e o teste de upload dependem da hospedagem real, após a instalação dos arquivos. O diagnóstico não verifica a configuração do diretório temporário de uploads: caso o teste de pastas passe, mas o upload falhe, consultar os logs de PHP, upload_tmp_dir e open_basedir.
