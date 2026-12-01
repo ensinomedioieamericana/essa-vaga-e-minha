@@ -34,7 +34,7 @@ function readJson(int $max=2097152): array {
     if ($raw===false || strlen($raw)>$max) reject(413,'Envio grande demais.');
     try { $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR); }
     catch (Throwable $e) { reject(400,'JSON inválido.'); }
-    if (!is_array($data) || array_is_list($data)) reject(400,'Corpo da requisição inválido.');
+    if (!is_array($data)) reject(400,'Corpo da requisição inválido.');
     return $data;
 }
 function jsonFile(string $path): array {
