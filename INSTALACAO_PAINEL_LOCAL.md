@@ -41,6 +41,14 @@ Na API anterior, o upload era rejeitado quando a leitura de metadados `filesize(
 
 Para este ajuste específico, o Felipe deve atualizar **somente `api/index.php`** por FTP. Não é necessário reinstalar o Painel, reenviar senhas ou substituir arquivos de gestão e acervo do servidor. Após a atualização, testar novamente o upload da UNICAMP com a sessão de administrador ativa. Se agora aparecer erro de SHA-256 ou de leitura do arquivo temporário, encaminhar a mensagem exata ao suporte da hospedagem, pois indica falha de transporte/armazenamento temporário.
 
+### Correção do erro de bloqueio ao salvar a senha dos alunos
+
+Se o Painel mostrar **"Não foi possível bloquear publicações simultâneas"**, atualize **somente** `api/index.php` no servidor por FTP. Essa versão usa uma trava persistente chamada `.evm-publicacoes.lock.php` na pasta raiz do próprio aplicativo (`essavagaeminha/`), em vez da pasta temporária do PHP, que pode estar indisponível na hospedagem compartilhada.
+
+A pasta `essavagaeminha/` precisa permitir que o PHP **crie arquivos** (isso também é necessário para salvar as atualizações do Painel). A trava é um arquivo PHP vazio, sem senhas ou dados de alunos. **Não apague a trava durante a operação** e não use permissões 777. O `flock()` continua impedindo operações simultâneas.
+
+O erro anterior ocorreu antes da gravação da senha. Depois de atualizar o PHP, o administrador deve tentar novamente em **Senha de acesso** e confirmar que a mensagem "Última alteração" foi atualizada. Não substitua `acesso-alunos.json` ou `api/config.local.php` pelo arquivo antigo do GitHub.
+
 ## Testes antes de liberar
 
 - Edite um aviso ou selo de Notas de Corte e clique Salvar e publicar: confirme que gestao-dados.js foi alterado no próprio servidor e a mudança aparece em outro dispositivo.
