@@ -85,7 +85,8 @@ jobs:
           assert '1a-fase' in next(i for i in old['data']['institutions'] if i['id']==institution)['folders']['2028']
           metadata={
             'expected_hash':old['hash'],'institution':institution,'year':'2028','folder':'1a-fase',
-            'type':'prova','title':'Teste de PDF','paths':json.dumps([f'acervo/{institution}/2028/1a-fase/teste.pdf'])
+            'type':'prova','title':'Teste de PDF','paths':json.dumps([f'acervo/{institution}/2028/1a-fase/teste.pdf']),
+            'checksums':json.dumps([hashlib.sha256(b'%PDF-1.4\n%%EOF').hexdigest()])
           }
           boundary=b'evm-test-boundary'
           chunks=[]
@@ -97,6 +98,22 @@ jobs:
           docs=call('catalogo')['data']['institutions']
           institution_doc=next(i for i in docs if i['id']==institution)
           assert any(x['file']==f'acervo/{institution}/2028/1a-fase/teste.pdf' for x in institution_doc['years']['2028'])
+
+          # Arquivo com BOM antes do cabeçalho PDF: deve ser permitido.
+          old=call('catalogo')
+          pdf_with_bom=bytes([239,187,191,10])+b'%PDF-1.7\\n%%EOF'
+          bom_path=f'acervo/{institution}/2028/1a-fase/teste-bom.pdf'
+          params={'expected_hash':old['hash'],'institution':institution,'year':'2028',
+                  'folder':'1a-fase','type':'prova','title':'Teste de PDF com BOM',
+                  'paths':json.dumps([bom_path]),
+                  'checksums':json.dumps([hashlib.sha256(pdf_with_bom).hexdigest()])}
+          chunks=[]
+          for key,value in params.items():
+              chunks.append(b'--'+boundary+b'\\r\\nContent-Disposition: form-data; name="'+key.encode()+b'"\\r\\n\\r\\n'+value.encode()+b'\\r\\n')
+          chunks.append(b'--'+boundary+b'\\r\\nContent-Disposition: form-data; name="files[]"; filename="teste-bom.pdf"\\r\\nContent-Type: application/pdf\\r\\n\\r\\n'+pdf_with_bom+b'\\r\\n')
+          payload=b''.join(chunks)+b'--'+boundary+b'--\\r\\n'
+          call('pdf',payload,multipart=True)
+          assert any(x['file']==bom_path for x in next(i for i in call('catalogo')['data']['institutions'] if i['id']==institution)['years']['2028'])
           call('logout',{})
           print('PASSOU: login admin, gestão, senha, pasta, PDF e logout')
           PY
