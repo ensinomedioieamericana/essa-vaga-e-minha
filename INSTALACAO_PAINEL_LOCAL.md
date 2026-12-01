@@ -130,3 +130,29 @@ Não substituir os dados do servidor: `acervo-dados.js`, `gestao-dados.js`, `ace
 7. Se o catálogo for legível pela API mas a leitura HTTP pública divergir, conferir cache/CDN, regras de redirecionamento e se os caminhos da publicação correspondem à mesma raiz pública. O catálogo não deve ser servido com cache prolongado.
 
 A validação de permissões e o teste de upload dependem da hospedagem real, após a instalação dos arquivos. O diagnóstico não verifica a configuração do diretório temporário de uploads: caso o teste de pastas passe, mas o upload falhe, consultar os logs de PHP, upload_tmp_dir e open_basedir.
+
+
+## Consulta automática dos PDFs na hospedagem — 01/12/2026 (revisão mais recente)
+
+O Banco de Provas agora consulta `api/index.php?action=acervo-publico` ao abrir a página, retornar à aba ou clicar **Atualizar acervo**. A API lê o catálogo histórico e verifica as pastas reais da hospedagem, sem escrever no catálogo durante a consulta. Novos PDFs válidos são incluídos automaticamente na resposta, inclusive quando inseridos por FTP; o Painel também mostra esses documentos como detectados automaticamente. Os arquivos já catalogados conservam seus títulos e tipos, e os antigos PDFs fragmentados continuam suportados.
+
+**Arquivos de código a atualizar por FTP (conjunto completo desta revisão):**
+- `api/index.php`
+- `acervo.html`, `acervo.js`
+- `painel.html`, `painel-acervo.js`, `painel-api.js`, `painel-login.html`
+- `index.html`, `app.js`, `sw.js`
+
+Não sobrescrever `acervo-dados.js`, `gestao-dados.js`, `acesso-alunos.json`, `api/config.local.php` ou PDFs da hospedagem. Fazer backup prévio. O PHP deve ter permissão de leitura e travessia de todas as pastas; gravação e criação no acervo continuam necessárias para uploads pelo Painel.
+
+### Teste de inserção manual
+1. Copiar por FTP um PDF válido e pequeno para `acervo/unicamp/2027/2a-fase/`, com nome novo, por exemplo `prova-teste.pdf`. Aguardar a conclusão da transferência FTP.
+2. Abrir `https://umaescolacompleta.com.br/essavagaeminha/api/index.php?action=acervo-publico` e localizar `prova-teste.pdf` na resposta JSON.
+3. Abrir o Banco de Provas (UNICAMP → 2027 → 2ª fase) e clicar **Atualizar acervo**. Confirmar que o documento aparece e abre. Confirmar também em outro navegador/celular.
+4. O Painel deve listar o PDF com a marca "Detectado automaticamente no servidor". Se não estiver no catálogo estático, a função Diagnosticar acervo ainda o informa como sem registro persistido, o que é normal para arquivos inseridos por FTP.
+5. Testar separadamente o envio pelo Painel. Se falhar, usar Diagnosticar acervo e logs PHP; a descoberta automática não resolve bloqueios de upload.
+
+Os vestibulares precisam corresponder aos IDs existentes no catálogo; anos entre 1990 e 2099; subpastas com letras minúsculas sem acentos, números e hífens (até quatro níveis sob o ano). Nomes dos PDFs podem ter espaços e acentos UTF-8, mas não caracteres de URL problemáticos (#, ?, %, barra invertida), nomes ocultos ou dois pontos consecutivos. PDFs recém-detectados passam por verificação de cabeçalho e marcador EOF; arquivos incompletos, links simbólicos e temporários não são incluídos. Use nomes únicos para evitar conflitos.
+
+A consulta dinâmica não altera dados existentes nem apaga cadastros históricos. Se o PHP não responder, o aplicativo utiliza o catálogo previamente carregado, indicando que a consulta automática falhou. O endpoint só oferece metadados de materiais públicos do acervo; a senha coletiva dos alunos continua sendo uma barreira visual, não protege PDFs de acesso direto. Não colocar documentos sigilosos no acervo.
+
+O cache do PWA passa à versão 48. Após atualizar todos os arquivos, recarregar o aplicativo e o Painel. No GitHub Pages o PHP não executa; o catálogo estático continua sendo usado ali.
