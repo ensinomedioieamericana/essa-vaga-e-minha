@@ -640,7 +640,10 @@ if($action==='excluir-pdf'){
                     throw new UploadValidationError(403,'Não foi possível remover '.basename($physical).'. Verifique as permissões da pasta na hospedagem.');
                 $staged[$physical]=$temp;
             }
-            if($registered)atomicWrite($catalogPath,renderSource('EVM_ACERVO',$catalog));
+            if($registered){
+                $source=renderSource('EVM_ACERVO',$catalog);
+                atomicWrite($catalogPath,$source);
+            }
         }catch(Throwable $error){
             $restored=true;
             foreach(array_reverse($staged,true) as $physical=>$temp){
@@ -659,9 +662,9 @@ if($action==='excluir-pdf'){
                 error_log('EVM exclusão: remover temporário '.$temp);
             }
         }
-        return ['cleanup'=>$cleanup,'data'=>$catalog];
+        return ['cleanup'=>$cleanup,'data'=>$catalog,'hash'=>hash('sha256',$source)];
     });
-    respond(200,['ok'=>true,'data'=>$result['data'],'cleanup'=>$result['cleanup'],
+    respond(200,['ok'=>true,'data'=>$result['data'],'cleanup'=>$result['cleanup'],'hash'=>$result['hash'],
         'message'=>$result['cleanup']?'PDF removido do acervo e do catálogo.':'PDF retirado do Banco de Provas, mas a hospedagem não apagou um temporário. Peça ao Felipe para conferir os logs PHP.']);
 }
 
