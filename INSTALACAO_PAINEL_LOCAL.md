@@ -251,3 +251,36 @@ O PWA passa à versão 51; a página independente do Banco de Provas também reg
 Testar em navegador e PWA instalado: conferir o botão no topo ao navegar entre todas as seções e ao rolar a página, inclusive no Banco de Provas; clicar em Sair e confirmar retorno à tela de senha e solicitação de senha no próximo acesso. Confirmar que a alteração institucional de senha e o login administrativo permanecem independentes. Se o acesso coletivo estiver desativado, o botão não é exibido.
 
 Validação no repositório: um único botão de saída dentro de cada cabeçalho, estilos responsivos, delegação de logout existente e sintaxe JavaScript conferidos. A aparência e o funcionamento no PWA real dependem da instalação e de teste no celular. Não foi comprovada a causa do botão ausente no PWA anterior.
+
+
+## Gestão de administradores e Biblioteca e Serviços — 02/12/2026 (revisão mais recente)
+
+### Arquivos de código a atualizar
+Se as revisões anteriores já estiverem implantadas, fazer backup e enviar:
+- `api/index.php`
+- `painel.html`, `painel.css`, `painel.js`, `painel-administracao.js` (novo)
+- `index.html`, `app.js`
+- `sw.js` (PWA 52), `acervo.html`, `acervo.js`
+- `painel-api.js`, `painel-login.html`
+
+Enviar também `biblioteca-dados.js` (novo arquivo de dados, com os sete botões originais) **apenas na primeira instalação**. Se já existir na hospedagem, não sobrescrever. Confirmar que a pasta raiz do aplicativo permite a gravação atômica pelo PHP, como os outros arquivos de dados. Não sobrescrever os demais arquivos de dados, PDFs, senha coletiva ou configuração privada. Não é necessário reenviar a pasta acervo.
+
+### Contas do Painel
+- Em **Senha de acesso → Administradores do Painel**, o servidor lista as contas existentes da configuração privada (não há contas fictícias nem senhas pré-definidas).
+- As senhas são exibidas como marcadores mascarados, nunca como senhas reais. Cada administrador pode cadastrar, alterar e excluir outras contas com os mesmos privilégios, confirmando a senha da sua própria conta. Não é possível excluir a conta atual nem o último administrador.
+- A primeira alteração gera no servidor o arquivo privado `api/admins.secret.php`, contendo apenas hashes bcrypt, com modo 0600 e proteção PHP contra acesso HTTP direto. A configuração original `api/config.local.php` é preservada. O novo arquivo passa a ser a fonte das contas; não apagá-lo, pois isso pode restaurar as contas iniciais. Ele está abrangido pelo padrão de exclusão `/api/*.secret.php` no .gitignore.
+- **Antes de ativar**, conferir que `api/.htaccess` ou regra equivalente bloqueia HTTP para todos os arquivos de configuração/temporários da pasta api (somente index.php deve ser executado como endpoint). Confirmar que o usuário efetivo do PHP pode criar e renomear arquivos nessa pasta e que usuários não autorizados não podem ler nem escrever os arquivos privados. Não usar chmod 777. O arquivo privado é gerado pela API; não enviar ao GitHub, não copiar hashes para mensagens e não criar arquivo com senhas em texto aberto. Manter backups privados de config.local.php e admins.secret.php.
+- Após a atualização, as sessões administrativas anteriores precisam de novo login uma vez. A senha original continua válida. Alterações de senha ou exclusões revogam as sessões daquela conta quando ela tentar acessar a API; alterar a própria senha exige novo login. A sessão coletiva dos alunos não é alterada.
+- Senhas novas: mínimo 12 caracteres e máximo 72 bytes em UTF-8 (limite bcrypt).
+
+### Biblioteca e Serviços
+A nova aba edita os quatro materiais/serviços e os três tutoriais existentes. É possível cadastrar, editar nome, link HTTPS, etiqueta, descrição e tipo, ou excluir um botão. Clicar **Salvar Biblioteca** publica a lista completa diretamente na hospedagem, independentemente do botão geral de publicação. O arquivo biblioteca-dados.js não contém credenciais nem dados sigilosos. A edição dos links não exclui o conteúdo de destinos externos. O site/PWA consulta os dados ao abrir e retornar à Biblioteca; novos links aparecem após atualização.
+
+### Testes na hospedagem
+1. Conferir proteção HTTP da pasta api e permissões de escrita, fazer backup privado, entrar com uma conta já existente.
+2. Listar contas sem revelar senhas/hashes. Criar um administrador descartável, entrar com ele em outro perfil, alterar sua senha por outra conta, confirmar revogação do acesso antigo e login com a nova senha. Excluir apenas a conta descartável. Testar recusa de exclusão própria/última conta e de senha de confirmação errada.
+3. Verificar que a senha coletiva dos alunos e envio/exclusão de PDFs continuam funcionando.
+4. Conferir os sete botões da Biblioteca. Criar um botão de teste com URL HTTPS, salvar, verificar no site/PWA, editar, salvar e excluir. Conferir as demais seções.
+5. Não substituir o novo arquivo de dados nem o arquivo privado de contas em futuras atualizações.
+
+Validação realizada no código: sintaxe JavaScript, IDs da nova interface, preservação dos sete links e ordem dos recursos existentes, criação/remoção simulada de materiais e tutoriais, lista vazia e rejeição de URL javascript em simulação. Ainda não foi possível executar a API PHP completa ou testar o navegador/PWA da hospedagem. Não liberar a gestão de contas sem os testes de proteção e login acima.
