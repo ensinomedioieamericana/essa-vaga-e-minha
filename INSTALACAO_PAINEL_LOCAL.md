@@ -169,3 +169,27 @@ O cache do PWA passa à versão 48. Após atualizar todos os arquivos, recarrega
 4. Enviar um novo PDF descartável pelo Painel e conferir grupo, modo e exclusão pelo FTP. Testar uma subpasta nova também. Se o ajuste automático de grupo falhar, o PHP continuará publicando e registrará o aviso nos logs. A alteração não corrige automaticamente arquivos anteriores ou políticas da hospedagem.
 
 Um PDF inserido por FTP e detectado dinamicamente deixa de aparecer após ser removido e o acervo ser consultado novamente. PDFs registrados no catálogo persistente podem continuar listados após exclusão manual; a versão atual do Painel não dispõe de remoção de cadastro/PDF. A exclusão administrativa completa requer também tratar esse registro.
+
+
+## Exclusão de PDFs pelo Painel — 02/12/2026 (revisão mais recente)
+
+O Painel agora oferece o botão vermelho **Excluir** ao lado de cada documento, inclusive PDFs detectados automaticamente após envio por FTP. A afirmação anterior de que não existia exclusão pelo Painel fica superada.
+
+### Implantação
+Fazer backup da produção e atualizar apenas estes nove arquivos de código do repositório:
+- `api/index.php` (inclui também a correção de permissões 664/2775 da revisão anterior)
+- `painel-acervo.js`, `painel.css`, `painel.html`
+- `painel-api.js`, `painel-login.html`
+- `sw.js`, `app.js`, `index.html` (cache PWA 49; PDFs e partes passam a ser consultados na rede, sem cache do PWA)
+
+Não sobrescrever `acervo-dados.js`, `gestao-dados.js`, `acesso-alunos.json`, `api/config.local.php` ou os PDFs existentes. Confirmar que o servidor bloqueia acesso HTTP a temporários `.evm-upload-<32 caracteres hexadecimais>.tmp` dentro do acervo (regra já fornecida em `acervo/.htaccess`; configurar equivalente se não usar Apache).
+
+### Funcionamento e teste
+1. Entrar no Painel, abrir Banco de Provas, selecionar vestibular e ano, localizar um PDF descartável. Clicar Excluir e conferir o nome/caminho no diálogo de confirmação.
+2. Cancelar a primeira vez e verificar que o documento continua disponível. Confirmar a segunda vez e verificar que o PDF foi removido da pasta e da listagem de alunos após atualizar o acervo.
+3. Repetir com um PDF descartável enviado pelo Painel e com um PDF inserido por FTP. Não usar provas históricas para o teste. Confirmar que os demais PDFs e a senha continuam funcionando.
+4. O endpoint autenticado valida CSRF, o hash do catálogo e o caminho restrito ao vestibular/ano. Se o PDF tiver partes cadastradas, todas as partes próprias desse documento são removidas; referências compartilhadas e links simbólicos são recusados. Se a atualização do catálogo falhar, a API tenta restaurar os nomes dos arquivos. Se falhar a limpeza final de um temporário, a interface informa o aviso e o suporte deve conferir os logs.
+5. Caso a API informe falta de permissão, o PHP deve ter escrita e travessia na pasta pai do PDF. O botão não contorna permissões da hospedagem. O ajuste de grupo da seção anterior continua válido.
+6. Não há lixeira permanente nem desfazer no Painel. Manter backups. A retirada do catálogo não apaga cópias já baixadas pelos alunos; a atualização do PWA impede servir PDFs removidos a partir de seu cache após a nova versão ser ativada.
+
+Validação local: a lógica de exclusão foi exercitada com arquivos fictícios e catálogo simulado (PDF manual, cadastrado, fragmentado, rollback e rejeição de caminhos indevidos). Ainda é necessário testar autenticação, permissões reais, atualização do PWA e fluxo completo na hospedagem do Instituto.
