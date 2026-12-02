@@ -80,3 +80,6 @@
 .cutoff-exam-change strong{color:#30378f}
 .cutoff-exam-change[hidden]{display:none!important}
 @media(max-width:760px){.cutoff-exam-change{padding:13px 16px;font-size:12px}}
+
+/* Encerrar acesso coletivo dos estudantes */
+.desktop-nav .student-logout{margin-top:8px;color:#ffdce3;border-top:1px solid #ffffff26}.desktop-nav .student-logout:hover{background:#ffffff1e;color:#fff}.more-actions .student-logout{color:#ad2441;background:#fff1f4;border-color:#f0d1d8}html[data-acesso-coletivo=desativado] [data-student-logout]{display:none}
