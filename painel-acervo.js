@@ -114,7 +114,49 @@ function renderRecords(){
    link.href='./'+doc.file.split('/').map(encodeURIComponent).join('/');
    link.target='_blank';link.rel='noopener noreferrer';row.append(link);
   }
+  const remove=element('button','pdf-delete-btn','Excluir');
+  remove.type='button';
+  remove.setAttribute('aria-label','Excluir '+(doc.title||doc.file));
+  remove.disabled=busy;
+  remove.addEventListener('click',()=>deletePdf(i.id,y,doc,remove));
+  row.append(remove);
   list.append(row);
+ }
+}
+async function deletePdf(id,y,doc,button){
+ if(busy)return;
+ if(!catalogHash){message('Atualize a lista de arquivos antes de excluir.',true);return}
+ if(!confirm('Excluir definitivamente este documento do servidor e do Banco de Provas?\n\n'+
+  (doc.title||doc.file)+'\n'+doc.file+'\n\nEsta ação não pode ser desfeita pelo Painel.'))return;
+ const selectedFolder=$('pdf-folder').value;
+ busy=true;
+ button.disabled=true;button.textContent='Excluindo…';
+ $('pdf-create-folder').disabled=true;$('pdf-publish').disabled=true;$('pdf-refresh').disabled=true;
+ for(const b of $('pdf-record-list').querySelectorAll('.pdf-delete-btn'))b.disabled=true;
+ let committed=false;
+ try{
+  message('Excluindo o PDF do servidor…');
+  const response=await EVM_LOCAL.request('excluir-pdf',{method:'POST',data:{
+   institution:id,year:y,file:doc.file,expected_hash:catalogHash,confirm:true
+  }});
+  committed=true;
+  catalog=response.data;catalogHash=null;
+  await latestCatalog();
+  // A consulta pública também precisa deixar de anunciar o documento.
+  const live=await EVM_LOCAL.request('acervo-publico');
+  if(!Array.isArray(live.data?.institutions))throw Error('Resposta do catálogo público inválida.');
+  catalog=live.data;
+  const rows=catalog.institutions.find(i=>i.id===id)?.years?.[y]||[];
+  if(rows.some(row=>row.file===doc.file))throw Error('O documento ainda consta na consulta pública.');
+  message(response.message||'PDF excluído do servidor e do Banco de Provas.',response.cleanup===false);
+ }catch(err){
+  message((committed?'Exclusão registrada, mas a conferência final falhou: ':'Não foi possível excluir: ')+
+   (err.message||'erro desconhecido')+'. Atualize a lista antes de tentar novamente.',true);
+ }finally{
+  busy=false;
+  $('pdf-create-folder').disabled=false;$('pdf-publish').disabled=false;$('pdf-refresh').disabled=false;
+  refreshInstitutions();
+  $('pdf-institution').value=id;$('pdf-year').value=y;refreshFolders(selectedFolder);
  }
 }
 function validateFiles(){
