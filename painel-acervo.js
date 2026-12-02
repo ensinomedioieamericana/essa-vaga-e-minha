@@ -298,11 +298,13 @@ async function startAction(kind){
  finally{
   busy=false;
   $('pdf-create-folder').disabled=false;$('pdf-publish').disabled=false;
+  renderRecords();
  }
 }
 $('pdf-create-folder').addEventListener('click',()=>startAction('folder'));
 $('pdf-publish').addEventListener('click',()=>startAction('files'));
 $('pdf-refresh').addEventListener('click',async()=>{
+ if(busy)return;
  const btn=$('pdf-refresh');btn.disabled=true;
  try{
   const i=$('pdf-institution').value,y=$('pdf-year').value;
