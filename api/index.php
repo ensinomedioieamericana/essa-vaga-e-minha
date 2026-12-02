@@ -195,6 +195,27 @@ function validateStagedPdf(string $stage,string $filename,string $expectedSha): 
     }
 }
 
+// Somente arquivos e pastas recém-criados no acervo público.
+// O grupo de colaboração é o grupo da pasta pai, configurado pela hospedagem.
+// Não ampliar escrita para um grupo diferente se chgrp não for permitido.
+function setAcervoPermissions(string $path,string $parent,bool $directory): void {
+    clearstatcache(true,$parent);
+    clearstatcache(true,$path);
+    $parentGroup=@filegroup($parent);
+    $fileGroup=@filegroup($path);
+    if($parentGroup!==false && $fileGroup!==$parentGroup){
+        @chgrp($path,$parentGroup);
+        clearstatcache(true,$path);
+        $fileGroup=@filegroup($path);
+    }
+    $shared=$parentGroup!==false && $fileGroup!==false && $fileGroup===$parentGroup;
+    $mode=$directory?($shared?02775:0755):($shared?0664:0644);
+    if(!@chmod($path,$mode))
+        error_log('EVM acervo: não foi possível ajustar o modo de '.basename($path));
+    if(!$shared)
+        error_log('EVM acervo: grupo diferente da pasta pai em '.basename($path).'; verificar grupo/ACL do PHP e FTP.');
+}
+
 function safeDirectory(string $acervo,string $subpath): string {
     if (!is_dir($acervo) || is_link($acervo)) reject(500,'A pasta acervo não está disponível com segurança.');
     $path=$acervo;
@@ -202,7 +223,10 @@ function safeDirectory(string $acervo,string $subpath): string {
         if (!preg_match('/^[a-z0-9-]+$/D',$segment))reject(400,'Pasta inválida.');
         $path.='/'.$segment;
         if (is_link($path))reject(400,'Caminhos simbólicos não são permitidos no acervo.');
-        if (!is_dir($path) && !@mkdir($path,0755))reject(500,'Não foi possível criar a pasta do acervo.');
+        if (!is_dir($path)) {
+            if(!@mkdir($path,0755))reject(500,'Não foi possível criar a pasta do acervo.');
+            setAcervoPermissions($path,dirname($path),true);
+        }
         if (!is_dir($path))reject(500,'O caminho escolhido não é uma pasta.');
     }
     return $path;
@@ -642,7 +666,7 @@ if($action==='pdf'){
                 $dest=$targetDir.'/'.basename($doc['path']);
                 if(file_exists($dest)||!@rename($staged[$index],$dest))
                     throw new UploadValidationError(500,'Não foi possível concluir a publicação de '.$doc['name'].' na pasta do acervo.');
-                @chmod($dest,0644);
+                setAcervoPermissions($dest,$targetDir,false);
                 $written[]=$dest;
             }
             foreach($c['institutions'] as &$item){
