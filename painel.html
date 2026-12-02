@@ -7,10 +7,10 @@
  <meta name="theme-color" content="#262a82">
  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
  <title>Painel do Desenvolvedor • Essa Vaga É Minha!</title>
- <script src="./painel-api.js?v=7"></script>
+ <script src="./painel-api.js?v=8"></script>
  <script src="./painel-auth.js?v=4"></script>
  <link rel="icon" href="./icon-192.png" type="image/png">
- <link rel="stylesheet" href="./painel.css?v=9">
+ <link rel="stylesheet" href="./painel.css?v=10">
 </head>
 <body>
  <header class="topbar">
@@ -28,6 +28,7 @@
       <button type="button" class="tab" data-tab="notas" role="tab" aria-selected="false">▥ <span>Notas de corte</span></button>
       <button type="button" class="tab" data-tab="novidades" role="tab" aria-selected="false">✦ <span>Novidades</span></button>
       <button type="button" class="tab" data-tab="acervo" role="tab" aria-selected="false">▤ <span>Banco de Provas</span></button>
+      <button type="button" class="tab" data-tab="biblioteca" role="tab" aria-selected="false">📚 <span>Biblioteca e Serviços</span></button>
       <button type="button" class="tab tab-admin" data-tab="acesso" role="tab" aria-selected="false">🔐 <span>Senha de acesso</span></button>
     </div>
     <span id="save-status" class="save-status" role="status" aria-live="polite">Conteúdo publicado carregado</span>
@@ -133,13 +134,24 @@
    <div class="security-note" role="note"><span aria-hidden="true">ⓘ</span><div><strong>Onde os arquivos ficam?</strong><p>O botão <strong>Publicar</strong> salva os PDFs na pasta local do site e atualiza o catálogo <code>acervo-dados.js</code>. É necessário estar autenticado como administrador na API local; nenhum token GitHub é utilizado.</p></div></div>
   </section>
 
+  <section id="tab-biblioteca" class="workspace" aria-label="Editar Biblioteca e Serviços" hidden>
+    <div class="section-heading"><div><span class="eyebrow">MATERIAIS E SERVIÇOS</span><h2>Biblioteca e Serviços</h2><p>Edite os botões, tutoriais e links disponíveis aos alunos.</p></div><a class="secondary-btn" href="./#/biblioteca" target="_blank" rel="noopener">Ver Biblioteca ↗</a></div>
+    <div class="panel">
+      <div class="panel-head"><div><h3>Botões publicados</h3><p id="library-editor-count">Consultando o servidor…</p></div><div class="admin-actions"><button type="button" class="secondary-btn" id="library-refresh">Atualizar</button><button type="button" class="primary-btn" id="library-add" disabled>+ Novo botão</button></div></div>
+      <div id="library-editor-list" class="library-editor-list"></div>
+      <p id="library-editor-status" class="status-result" role="status" aria-live="polite"></p>
+      <div class="admin-actions"><button type="button" class="primary-btn" id="library-save" disabled>✓ Salvar Biblioteca</button></div>
+      <p class="field-help">As alterações são publicadas diretamente na hospedagem. Utilize links HTTPS públicos para os alunos.</p>
+    </div>
+  </section>
+
   <section id="tab-acesso" class="workspace" aria-label="Senha coletiva de acesso dos alunos" hidden>
     <div class="section-heading">
       <div><span class="eyebrow">ADMINISTRAÇÃO • SOMENTE ADMINS</span><h2>Senha de acesso dos alunos</h2><p>Defina a senha única que será compartilhada com todos os estudantes do Instituto.</p></div>
     </div>
     <div class="panel student-password-panel">
       <div class="panel-head">
-        <div><h3>Gerenciamento da senha coletiva</h3><p>Disponível para os administradores Ricardo e Felipe.</p></div>
+        <div><h3>Gerenciamento da senha coletiva</h3><p>Disponível para os administradores autorizados.</p></div>
         <span class="mini-pill student-admin-tag">🔒 Administração</span>
       </div>
       <div class="student-access-current">
@@ -168,6 +180,17 @@
         <p>Esta área altera a senha coletiva dos alunos no arquivo local do site. A edição exige sessão administrativa válida no servidor. <strong>O controle de acesso dos alunos continua sendo demonstrativo no navegador</strong> até que o servidor também restrinja a entrega dos materiais.</p>
       </div>
     </div>
+    <div class="panel">
+      <div class="panel-head"><div><h3>Administradores do Painel</h3><p>Gerencie as contas de acesso administrativo, separadas da senha coletiva dos alunos.</p></div><div class="admin-actions"><button type="button" class="secondary-btn" id="admin-refresh">Atualizar</button><button type="button" class="primary-btn" id="admin-add" disabled>+ Novo administrador</button></div></div>
+      <div id="admin-account-list" class="admin-account-list"></div>
+      <p class="field-help">As senhas atuais ficam protegidas por hash e nunca são exibidas. Para alterar, cadastrar ou excluir uma conta, confirme a senha da sua própria conta.</p>
+      <form id="admin-operation-form" class="admin-operation" autocomplete="off" hidden>
+        <h3 id="admin-operation-title">Gerenciar conta</h3>
+        <div class="form-grid" id="admin-operation-fields"></div>
+        <div class="admin-actions"><button type="submit" class="primary-btn" id="admin-operation-submit">Salvar</button><button type="button" class="secondary-btn" id="admin-operation-cancel">Cancelar</button></div>
+      </form>
+      <p id="admin-account-status" class="status-result" role="status" aria-live="polite"></p>
+    </div>
   </section>
 
   <section id="publish" class="publish-panel" aria-label="Publicar alterações">
@@ -186,7 +209,8 @@
  <script src="./unesp-notas.js"></script>
  <script src="./gestao-dados.js?v=20"></script>
  <script src="./acervo-dados.js?v=17"></script>
- <script src="./painel.js?v=9"></script>
+ <script src="./painel.js?v=10"></script>
  <script src="./painel-acervo.js?v=9"></script>
  <script src="./painel-acesso.js?v=4"></script>
+ <script src="./painel-administracao.js?v=1"></script>
 </body></html>
