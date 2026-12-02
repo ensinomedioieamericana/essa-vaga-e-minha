@@ -354,6 +354,6 @@ async function refreshCatalog(initial=false){
 $('catalog-refresh').addEventListener('click',()=>refreshCatalog());
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('pdf-dialog').open)refreshCatalog()});
 window.addEventListener('pageshow',event=>{if(event.persisted)refreshCatalog()});
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js?v=51').catch(()=>{});
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js?v=52').catch(()=>{});
 refreshCatalog(true);
 })();
