@@ -104,16 +104,18 @@ function renderRecords(){
  $('pdf-record-count').textContent=docs.length+' PDF(s)';
  if(!docs.length){list.append(element('p','field-help','Nenhum documento cadastrado nesse ano. Escolha uma pasta e envie os primeiros PDFs.'));return}
  for(const doc of docs){
-  const row=element('div','pdf-record-row'),info=element('div'),title=element('strong','',doc.title||doc.file.split('/').pop());
+  const row=element('div','pdf-record-row'),info=element('div','pdf-record-info'),title=element('strong','',doc.title||doc.file.split('/').pop());
   info.append(title,element('small','',doc.file));
   row.append(info);
-  if(doc.pending){row.append(element('span','pdf-wait','Pendente no servidor'))}
+  const view=element('div','pdf-record-view');
+  if(doc.pending){view.append(element('span','pdf-wait','Pendente no servidor'))}
   else{
-   if(doc.detected)row.append(element('span','pdf-wait','Detectado automaticamente no servidor'));
+   if(doc.detected)info.append(element('small','pdf-wait','Detectado automaticamente no servidor'));
    const link=element('a','', 'Ver arquivo ↗');
    link.href='./'+doc.file.split('/').map(encodeURIComponent).join('/');
-   link.target='_blank';link.rel='noopener noreferrer';row.append(link);
+   link.target='_blank';link.rel='noopener noreferrer';view.append(link);
   }
+  row.append(view);
   const remove=element('button','pdf-delete-btn','Excluir');
   remove.type='button';
   remove.setAttribute('aria-label','Excluir '+(doc.title||doc.file));
@@ -140,15 +142,29 @@ async function deletePdf(id,y,doc,button){
    institution:id,year:y,file:doc.file,expected_hash:catalogHash,confirm:true
   }});
   committed=true;
-  catalog=response.data;catalogHash=null;
-  await latestCatalog();
-  // A consulta pública também precisa deixar de anunciar o documento.
-  const live=await EVM_LOCAL.request('acervo-publico');
-  if(!Array.isArray(live.data?.institutions))throw Error('Resposta do catálogo público inválida.');
-  catalog=live.data;
-  const rows=catalog.institutions.find(i=>i.id===id)?.years?.[y]||[];
-  if(rows.some(row=>row.file===doc.file))throw Error('O documento ainda consta na consulta pública.');
-  message(response.message||'PDF excluído do servidor e do Banco de Provas.',response.cleanup===false);
+  // A resposta autenticada é a confirmação da transação no servidor.
+  // Preservar a listagem dinâmica (incluindo os PDFs manuais) e retirar apenas
+  // o documento confirmado, sem repetir consultas públicas sujeitas ao WAF.
+  if(!Array.isArray(response.data?.institutions))
+   throw Error('O servidor confirmou a operação, mas não retornou o catálogo.');
+  const saved=response.data.institutions.find(i=>i.id===id);
+  if(!saved|| (saved.years?.[y]||[]).some(row=>row.file===doc.file))
+   throw Error('O servidor ainda retornou o documento no catálogo.');
+  const visible=catalog.institutions.find(i=>i.id===id);
+  if(visible?.years?.[y])visible.years[y]=visible.years[y].filter(row=>row.file!==doc.file);
+  catalogHash=typeof response.hash==='string'&&/^[a-f0-9]{64}$/i.test(response.hash)?response.hash:null;
+  let suffix='';
+  // Compatibilidade caso o JavaScript novo seja instalado antes do PHP.
+  if(!catalogHash){
+   try{
+    const refreshed=await EVM_LOCAL.request('catalogo');
+    if(typeof refreshed.hash!=='string'||!/^[a-f0-9]{64}$/i.test(refreshed.hash))throw Error('Hash ausente');
+    const rows=refreshed.data?.institutions?.find(i=>i.id===id)?.years?.[y]||[];
+    if(rows.some(row=>row.file===doc.file))throw Error('Documento presente');
+    catalogHash=refreshed.hash;
+   }catch(_){suffix=' Para novas alterações, clique em Atualizar catálogo.'}
+  }
+  message((response.message||'PDF excluído do servidor e do Banco de Provas.')+suffix,response.cleanup===false);
  }catch(err){
   message((committed?'Exclusão registrada, mas a conferência final falhou: ':'Não foi possível excluir: ')+
    (err.message||'erro desconhecido')+'. Atualize a lista antes de tentar novamente.',true);
