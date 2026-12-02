@@ -27,13 +27,14 @@ function reject(int $code, string $message): void { respond($code, ['ok'=>false,
 function requireMethod(string $method): void {
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== $method) reject(405, 'Método não permitido.');
 }
-function readJson(int $max=2097152): array {
+function readJson(int $max=2097152,bool $associative=true): array {
     $length=(int)($_SERVER['CONTENT_LENGTH'] ?? 0);
     if ($length>$max) reject(413,'Dados acima do limite permitido.');
     $raw=file_get_contents('php://input',false,null,0,$max+1);
     if ($raw===false || strlen($raw)>$max) reject(413,'Envio grande demais.');
-    try { $data=json_decode($raw,true,512,JSON_THROW_ON_ERROR); }
+    try { $data=json_decode($raw,$associative,512,JSON_THROW_ON_ERROR); }
     catch (Throwable $e) { reject(400,'JSON inválido.'); }
+    if(!$associative&&$data instanceof stdClass)$data=(array)$data;
     if (!is_array($data)) reject(400,'Corpo da requisição inválido.');
     return $data;
 }
@@ -45,13 +46,14 @@ function jsonFile(string $path): array {
     if (!is_array($data)) reject(500,'Arquivo JSON incompatível.');
     return $data;
 }
-function sourceFile(string $path, string $variable): array {
+function sourceFile(string $path, string $variable,bool $associative=true): array {
     $raw=@file_get_contents($path);
     if ($raw===false) reject(500,'Não foi possível ler '.basename($path));
     $pattern='/window\.' . preg_quote($variable,'/') . '\s*=\s*(\{[\s\S]*\})\s*;\s*$/';
     if (!preg_match($pattern,$raw,$matches)) reject(500,'Formato de catálogo incompatível em '.basename($path));
-    try { $data=json_decode($matches[1],true,512,JSON_THROW_ON_ERROR); }
+    try { $data=json_decode($matches[1],$associative,512,JSON_THROW_ON_ERROR); }
     catch (Throwable $e) { reject(500,'Dados inválidos em '.basename($path)); }
+    if(!$associative&&$data instanceof stdClass)$data=(array)$data;
     if (!is_array($data) || (int)($data['version']??0)!==1) reject(500,'Versão do catálogo incompatível.');
     return [$raw,$data];
 }
@@ -612,16 +614,25 @@ if($action==='gestao' || $action==='catalogo'){
     $path=$root.'/'.($isGestao?'gestao-dados.js':'acervo-dados.js');
     $variable=$isGestao?'EVM_GESTAO':'EVM_ACERVO';
     if($method==='GET'){
-        [$source,$state]=sourceFile($path,$variable);
+        [$source,$state]=sourceFile($path,$variable,!$isGestao);
         respond(200,['ok'=>true,'data'=>$state,'hash'=>hash('sha256',$source)]);
     }
     requireMethod('POST');
-    $body=readJson();
     if($action==='catalogo')reject(405,'Catálogo é atualizado pelos recursos de pastas e PDFs.');
+    $body=readJson(2097152,false);
+    // Preservar mapas JSON vazios como objetos e não como listas. Somente a
+    // raiz é convertida em array para manter a compatibilidade com renderSource.
+    if(isset($body['data'])&&$body['data'] instanceof stdClass)$body['data']=(array)$body['data'];
     if(!isset($body['data'])||!is_array($body['data'])||
        (int)($body['data']['version']??0)!==1||
        !isset($body['data']['calendar'],$body['data']['notes'],$body['data']['olympiads'],$body['data']['notices']))
         reject(400,'Dados de gestão incompatíveis.');
+    // Aceitar e reparar mapas vazios legados, gravados pela API antiga.
+    foreach(['notes','cutoffBadges'] as $key){
+        if(isset($body['data'][$key])&&$body['data'][$key]===[])$body['data'][$key]=new stdClass();
+    }
+    if(!($body['data']['notes'] instanceof stdClass))
+        reject(400,'Formato de notas de corte incompatível.');
     withLock(function() use($path,$variable,$body):void {
         [$source,$old]=sourceFile($path,$variable);
         expectedHash($source,$body);
