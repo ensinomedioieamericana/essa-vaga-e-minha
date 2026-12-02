@@ -144,3 +144,9 @@ html.login-pendente body{visibility:hidden}
 
 /* Exclusão de documentos do acervo */
 .pdf-record-row .pdf-delete-btn{border:1px solid #eac5cc;background:#fff1f4;color:#ac2344;border-radius:8px;padding:7px 10px;font-size:11px;font-weight:800;white-space:nowrap;cursor:pointer}.pdf-record-row .pdf-delete-btn:hover{background:#ffe1e8}.pdf-record-row .pdf-delete-btn:disabled{opacity:.55;cursor:not-allowed}
+
+/* Colunas fixas para ações do Banco de Provas; títulos podem quebrar linha. */
+.pdf-record-row{display:grid;grid-template-columns:minmax(0,1fr) 150px 76px;align-items:center;gap:12px;justify-content:initial}
+.pdf-record-info{min-width:0;overflow-wrap:anywhere}.pdf-record-info small{overflow-wrap:anywhere}.pdf-record-info .pdf-wait{white-space:normal}
+.pdf-record-view{text-align:center;min-width:0}.pdf-record-view .pdf-wait{white-space:normal}.pdf-record-row .pdf-delete-btn{justify-self:end}
+@media(max-width:640px){.pdf-record-row{grid-template-columns:minmax(0,1fr) auto;gap:9px 12px}.pdf-record-info{grid-column:1/-1}.pdf-record-view{text-align:left}.pdf-record-row .pdf-delete-btn{grid-column:2}}
