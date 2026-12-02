@@ -59,5 +59,5 @@ window.EVM_LOCAL = (() => {
 // Ativa imediatamente a correção do cache PWA também quando o administrador
 // entra direto no Painel, sem visitar primeiro a página dos estudantes.
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js?v=48').catch(() => {});
+  navigator.serviceWorker.register('./sw.js?v=49').catch(() => {});
 }
