@@ -9,9 +9,9 @@
  <title>Banco de Provas • Essa Vaga É Minha!</title>
  <link rel="icon" href="./icon-192.png" type="image/png">
  <link rel="manifest" href="./manifest.webmanifest">
- <link rel="stylesheet" href="./acervo.css?v=5">
+ <link rel="stylesheet" href="./acervo.css?v=6">
  <style>html.acesso-pendente body{visibility:hidden}</style>
- <script src="./app-gate.js?v=3"></script>
+ <script src="./app-gate.js?v=4"></script>
 </head>
 <body>
  <header class="site-header">
@@ -20,6 +20,7 @@
   </a>
   <div class="brand-label"><span>INSTITUTO EDUCACIONAL DE AMERICANA</span><strong>Banco de Provas</strong></div>
   <a class="header-back" href="./#/provas"><span aria-hidden="true">←</span> Voltar ao aplicativo</a>
+  <button type="button" class="student-logout acervo-header-logout" data-student-logout>↪ Sair</button>
  </header>
  <main class="page">
   <nav class="breadcrumb" aria-label="Caminho de navegação">
@@ -80,6 +81,7 @@
    <div class="acervo-more-links">
     <a href="./#/olimpiadas">🏅 Olimpíadas Acadêmicas</a>
     <a href="./#/biblioteca">📚 Biblioteca e Serviços</a>
+    <button type="button" class="student-logout" data-student-logout>↪ Sair</button>
    </div>
   </dialog>
  <dialog id="pdf-dialog" class="pdf-dialog" aria-labelledby="pdf-dialog-title">
