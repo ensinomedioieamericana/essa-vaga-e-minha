@@ -284,3 +284,14 @@ A nova aba edita os quatro materiais/serviços e os três tutoriais existentes. 
 5. Não substituir o novo arquivo de dados nem o arquivo privado de contas em futuras atualizações.
 
 Validação realizada no código: sintaxe JavaScript, IDs da nova interface, preservação dos sete links e ordem dos recursos existentes, criação/remoção simulada de materiais e tutoriais, lista vazia e rejeição de URL javascript em simulação. Ainda não foi possível executar a API PHP completa ou testar o navegador/PWA da hospedagem. Não liberar a gestão de contas sem os testes de proteção e login acima.
+
+
+## Publicação de anos sem notas de corte — 02/12/2026 (revisão mais recente)
+
+Se as revisões anteriores já estiverem instaladas, atualizar somente `api/index.php`, `painel.js` e `painel.html`. Não sobrescrever `gestao-dados.js` nem os outros dados, senhas ou PDFs da produção.
+
+A API anterior podia transformar objetos JSON vazios em listas vazias; por exemplo, o mapa de notas `{}` era devolvido como `[]`. A comparação literal no Painel interpretava essa diferença como conflito de publicação. A API agora preserva o formato dos objetos na gestão, e o editor normaliza os mapas legados e compara o conteúdo sem depender da ordem das propriedades. A verificação SHA-256 do arquivo real no servidor continua obrigatória antes da gravação; alterações concorrentes reais continuam bloqueadas. Os demais endpoints mantêm o formato anterior.
+
+Após atualizar, recarregar o Painel com Ctrl+Shift+R. Conferir o rascunho recuperado e, caso o novo ano não esteja nele, adicioná-lo novamente: as notas podem ficar em branco (null). Conferir o total de questões antes de publicar. Testar a publicação e reabrir o Painel; verificar se o ano e os valores vazios persistem e se as outras notas, calendários e novidades estão preservados. Se houver divergência real, revisar o rascunho e os dados atuais antes de publicar; não forçar a substituição.
+
+Testes simulados em JavaScript com os dados do repositório: equivalência do mapa vazio, detecção de alterações reais e persistência de um ano com nota null. Sintaxe JavaScript validada; a execução do PHP e a publicação efetiva dependem de teste na hospedagem.
