@@ -156,3 +156,16 @@ Os vestibulares precisam corresponder aos IDs existentes no catálogo; anos entr
 A consulta dinâmica não altera dados existentes nem apaga cadastros históricos. Se o PHP não responder, o aplicativo utiliza o catálogo previamente carregado, indicando que a consulta automática falhou. O endpoint só oferece metadados de materiais públicos do acervo; a senha coletiva dos alunos continua sendo uma barreira visual, não protege PDFs de acesso direto. Não colocar documentos sigilosos no acervo.
 
 O cache do PWA passa à versão 48. Após atualizar todos os arquivos, recarregar o aplicativo e o Painel. No GitHub Pages o PHP não executa; o catálogo estático continua sendo usado ali.
+
+
+## Permissões compartilhadas PHP e FTP — 02/12/2026
+
+**Atualizar somente `api/index.php`** a partir da revisão mais recente. A mudança é restrita a PDFs e subpastas novos do acervo: o PHP tenta manter o grupo da pasta pai e aplicar 0664 a PDFs (rw-rw-r--) e 02775 a diretórios (rwxrwsr-x, setgid para herança de grupo). Se não puder igualar os grupos, conserva 0644/0755 e registra o problema no log PHP. Arquivos temporários continuam privados e configurações, senha e catálogo não têm seu modo alterado por esta revisão.
+
+**Ação do Felipe/suporte da hospedagem (necessária também para arquivos existentes):**
+1. Identificar os usuários efetivos do PHP e do FTP, o grupo de colaboração autorizado e as permissões/ACL do diretório que contém o PDF de teste. Confirmar que ambos pertencem ao mesmo grupo autorizado e que nenhum usuário não confiável integra esse grupo.
+2. Corrigir o grupo dos diretórios e PDFs do acervo para esse grupo, com 2775 para diretórios e 664 para PDFs onde a colaboração for desejada. Verificar acesso aos diretórios ancestrais, ACL, sticky bit e restrições específicas do servidor FTP. Não alterar em massa o restante do site, arquivos PHP ou configurações privadas. Não usar 777.
+3. Após backup, tentar excluir pelo FTP somente o PDF descartável de teste. Se falhar, coletar a resposta do comando DELE (por exemplo, 550) e solicitar ajuste ao provedor. A existência de 'd' no fato Perm do MLSD não garante que a operação efetivamente funcione; 'w' refere-se a gravação. No Linux, excluir requer escrita e travessia na pasta pai, não necessariamente escrita no PDF.
+4. Enviar um novo PDF descartável pelo Painel e conferir grupo, modo e exclusão pelo FTP. Testar uma subpasta nova também. Se o ajuste automático de grupo falhar, o PHP continuará publicando e registrará o aviso nos logs. A alteração não corrige automaticamente arquivos anteriores ou políticas da hospedagem.
+
+Um PDF inserido por FTP e detectado dinamicamente deixa de aparecer após ser removido e o acervo ser consultado novamente. PDFs registrados no catálogo persistente podem continuar listados após exclusão manual; a versão atual do Painel não dispõe de remoção de cadastro/PDF. A exclusão administrativa completa requer também tratar esse registro.
