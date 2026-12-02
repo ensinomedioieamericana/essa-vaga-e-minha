@@ -64,7 +64,7 @@ function renderSource(string $variable,array $data): string {
         'window.'.$variable.' = '.$json.";\n";
 }
 // Falhas de publicação devem lançar exceção, nunca chamar exit dentro da transação.
-function atomicWrite(string $path,string $source): void {
+function atomicWrite(string $path,string $source,int $mode=0644): void {
     $folder=dirname($path);
     if (!is_dir($folder) || !is_writable($folder) || is_link($path))
         throw new UploadValidationError(500,'Sem permissão de publicação segura: '.basename($path));
@@ -77,7 +77,8 @@ function atomicWrite(string $path,string $source): void {
         if (@file_put_contents($tmp,$source,LOCK_EX)!==strlen($source) ||
             @hash_file('sha256',$tmp)!==hash('sha256',$source))
             throw new UploadValidationError(500,'Falha na gravação ou verificação de '.basename($path).'.');
-        @chmod($tmp,0644);
+        if(!@chmod($tmp,$mode)&&$mode===0600)
+            throw new UploadValidationError(500,'Não foi possível proteger o arquivo privado.');
         if (!@rename($tmp,$path))
             throw new UploadValidationError(500,'Não foi possível substituir '.basename($path).'. Verifique proprietário e permissões do arquivo e da pasta.');
     } finally { if (is_file($tmp)) @unlink($tmp); }
@@ -231,11 +232,19 @@ function safeDirectory(string $acervo,string $subpath): string {
     }
     return $path;
 }
+function adminSessionValid(array $cfg): bool {
+    $name=$_SESSION['evm_admin']??null;
+    $start=$_SESSION['evm_login_at']??null;
+    $signature=$_SESSION['evm_admin_signature']??null;
+    $hash=is_string($name)?($cfg['users'][$name]??null):null;
+    return is_string($hash)&&is_int($start)&&time()-$start<=7200&&
+        is_string($signature)&&hash_equals(hash('sha256',$hash),$signature);
+}
 function requireAdmin(): string {
     $name=$_SESSION['evm_admin']??null;
     $start=$_SESSION['evm_login_at']??null;
-    if (!is_string($name)||!is_int($start)||time()-$start>7200||!isset($GLOBALS['config']['users'][$name])) {
-        unset($_SESSION['evm_admin'],$_SESSION['evm_login_at']);
+    if (!adminSessionValid($GLOBALS['config'])) {
+        unset($_SESSION['evm_admin'],$_SESSION['evm_login_at'],$_SESSION['evm_admin_signature']);
         reject(401,'Sessão administrativa expirada. Entre novamente.');
     }
     return $name;
@@ -258,7 +267,31 @@ function currentConfig(): array {
     $cfg=require $file;
     if (!is_array($cfg)||!isset($cfg['users'])||!is_array($cfg['users'])||count($cfg['users'])===0)
         reject(503,'Não há contas administrativas configuradas no servidor.');
+    // Arquivo privado gerado exclusivamente pela API. Não usar require:
+    // leitura direta evita que OPcache mantenha usuários antigos.
+    $store=__DIR__.'/admins.secret.php';
+    if(is_link($store))reject(503,'Arquivo privado de administradores inválido.');
+    if(file_exists($store)){
+        $raw=@file_get_contents($store);
+        $prefix="<?php http_response_code(404); exit; ?>\n";
+        if(!is_string($raw)||strpos($raw,$prefix)!==0)
+            reject(503,'Não foi possível ler as contas administrativas. Consulte o suporte.');
+        try{$users=json_decode(substr($raw,strlen($prefix)),true,512,JSON_THROW_ON_ERROR);}
+        catch(Throwable $e){reject(503,'Arquivo de contas administrativas inválido.');}
+        if(!is_array($users)||!count($users))reject(503,'Nenhuma conta administrativa disponível.');
+        foreach($users as $name=>$hash)
+            if(!is_string($name)||!is_string($hash)||!password_get_info($hash)['algo'])
+                reject(503,'Arquivo de contas administrativas inválido.');
+        $cfg['users']=$users;
+    }
     return $cfg;
+}
+function adminList(array $cfg,string $current): array {
+    $rows=[];
+    foreach($cfg['users'] as $name=>$hash)
+        $rows[]=['username'=>(string)$name,'current'=>(string)$name===$current];
+    usort($rows,fn($a,$b)=>strcmp($a['username'],$b['username']));
+    return $rows;
 }
 function rateLimit(string $ip,bool $checkOnly): void {
     $name=sys_get_temp_dir().'/evm-login-attempts-'.hash('sha256',__DIR__.'|'.$ip).'.json';
@@ -438,7 +471,7 @@ if(!$root)reject(500,'Pasta do aplicativo indisponível.');
 if ($action==='status') {
     requireMethod('GET');
     $name=$_SESSION['evm_admin']??null;$started=$_SESSION['evm_login_at']??null;
-    $valid=is_string($name)&&is_int($started)&&time()-$started<=7200&&array_key_exists($name,$config['users']);
+    $valid=adminSessionValid($config);
     respond(200,['ok'=>true,'authenticated'=>$valid,'username'=>$valid?$name:null,'csrf'=>$_SESSION['evm_csrf']]);
 }
 if ($action==='login') {
@@ -457,6 +490,7 @@ if ($action==='login') {
     clearRateLimit($ip);
     session_regenerate_id(true);
     $_SESSION['evm_admin']=$username;
+    $_SESSION['evm_admin_signature']=hash('sha256',$hash);
     $_SESSION['evm_login_at']=time();
     $_SESSION['evm_csrf']=bin2hex(random_bytes(32));
     respond(200,['ok'=>true,'authenticated'=>true,'username'=>$username,'csrf'=>$_SESSION['evm_csrf']]);
@@ -471,6 +505,100 @@ if($action==='logout'){
 
 $admin=requireAdmin();
 if($method==='POST')requireCsrf();
+
+if($action==='administradores'){
+    if($method==='GET')respond(200,['ok'=>true,'data'=>adminList($config,$admin)]);
+    requireMethod('POST');
+    $body=readJson(16384);
+    $op=$body['operation']??'';
+    $name=$body['username']??null;
+    $currentPassword=$body['current_password']??null;
+    if(!in_array($op,['add','password','delete'],true)||!is_string($name)||
+       !preg_match('/^[a-zA-Z][a-zA-Z0-9_.-]{2,63}$/D',$name)||
+       !is_string($currentPassword)||$currentPassword===''||strlen($currentPassword)>512)
+        reject(400,'Informe um usuário válido e a senha da sua conta atual.');
+    $newPassword=$body['new_password']??null;
+    // PHP 7.4 usa bcrypt: não permitir truncamento silencioso após 72 bytes.
+    if($op!=='delete'&&(!is_string($newPassword)||strlen($newPassword)<12||
+       strlen($newPassword)>72||strpos($newPassword,"\0")!==false||trim($newPassword)===''))
+        reject(400,'A nova senha deve ter pelo menos 12 caracteres (máximo de 72 bytes).');
+    $result=withLock(function()use($op,$name,$currentPassword,$newPassword,$admin):array{
+        $fresh=currentConfig();
+        if(!adminSessionValid($fresh))reject(401,'Sua sessão mudou. Entre novamente no Painel.');
+        $users=$fresh['users'];
+        $ip=(string)($_SERVER['REMOTE_ADDR']??'unknown').'|admin-reauth|'.$admin;
+        rateLimit($ip,true);
+        if(!password_verify($currentPassword,$users[$admin])){
+            rateLimit($ip,false);
+            reject(403,'A senha da sua conta administrativa está incorreta.');
+        }
+        clearRateLimit($ip);
+        if($op==='add'){
+            foreach(array_keys($users) as $existing)
+                if(strcasecmp((string)$existing,$name)===0)reject(409,'Esse usuário já existe.');
+            if(count($users)>=100)reject(400,'Limite de contas administrativas atingido.');
+        }elseif(!isset($users[$name]))reject(404,'Conta não encontrada.');
+        if($op==='delete'){
+            if($name===$admin||count($users)<=1)reject(400,'Não é permitido excluir sua própria conta nem o último administrador.');
+            unset($users[$name]);
+        }else{
+            $hash=password_hash($newPassword,PASSWORD_BCRYPT);
+            if(!is_string($hash))reject(500,'Não foi possível proteger a nova senha.');
+            $users[$name]=$hash;
+        }
+        $source="<?php http_response_code(404); exit; ?>\n".
+            json_encode($users,JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR)."\n";
+        atomicWrite(__DIR__.'/admins.secret.php',$source,0600);
+        $fresh['users']=$users;
+        return ['data'=>adminList($fresh,$admin),'reauth'=>$op==='password'&&$name===$admin];
+    });
+    if($result['reauth']){
+        $_SESSION=[];session_regenerate_id(true);
+        $_SESSION['evm_csrf']=bin2hex(random_bytes(32));
+    }
+    respond(200,['ok'=>true,'data'=>$result['data'],'reauth'=>$result['reauth'],
+        'message'=>$op==='delete'?'Administrador excluído.':($op==='add'?'Administrador cadastrado.':'Senha administrativa alterada.')]);
+}
+if($action==='biblioteca'){
+    $path=$root.'/biblioteca-dados.js';
+    if($method==='GET'){
+        [$source,$data]=sourceFile($path,'EVM_BIBLIOTECA');
+        respond(200,['ok'=>true,'data'=>$data,'hash'=>hash('sha256',$source)]);
+    }
+    requireMethod('POST');
+    $body=readJson(1048576);
+    $items=$body['items']??null;
+    if(!is_array($items)||array_values($items)!==$items||count($items)>200)
+        reject(400,'Lista de materiais inválida.');
+    $clean=[];$ids=[];
+    foreach($items as $item){
+        if(!is_array($item))reject(400,'Material inválido.');
+        $id=$item['id']??null;$title=$item['title']??null;$url=$item['url']??null;
+        $group=$item['group']??null;$description=$item['description']??'';$tag=$item['tag']??'';
+        if(!is_string($id)||!preg_match('/^[a-z0-9-]{1,80}$/D',$id)||isset($ids[$id])||
+           !is_string($title)||trim($title)===''||strlen($title)>480||
+           !is_string($description)||strlen($description)>1600||!is_string($tag)||strlen($tag)>160||
+           !in_array($group,['tutorial','material'],true)||!is_string($url)||strlen($url)>4096||
+           preg_match('/[\x00-\x20\x7f\\\\]/',$url))
+            reject(400,'Preencha os campos de cada botão da Biblioteca.');
+        $parts=parse_url($url);
+        if(!is_array($parts)||strtolower($parts['scheme']??'')!=='https'||
+           empty($parts['host'])||isset($parts['user'])||isset($parts['pass'])||
+           !filter_var($url,FILTER_VALIDATE_URL))
+            reject(400,'Os links da Biblioteca precisam ser endereços HTTPS válidos, sem credenciais.');
+        $ids[$id]=true;
+        $clean[]=['id'=>$id,'title'=>trim($title),'url'=>$url,'group'=>$group,'description'=>trim($description),'tag'=>trim($tag)];
+    }
+    $data=['version'=>1,'items'=>$clean];
+    $hash=withLock(function()use($path,$body,$data):string{
+        [$source,$old]=sourceFile($path,'EVM_BIBLIOTECA');
+        expectedHash($source,$body);
+        $new=renderSource('EVM_BIBLIOTECA',$data);
+        atomicWrite($path,$new);
+        return hash('sha256',$new);
+    });
+    respond(200,['ok'=>true,'data'=>$data,'hash'=>$hash,'message'=>'Biblioteca e Serviços atualizados no servidor.']);
+}
 
 if($action==='gestao' || $action==='catalogo'){
     $isGestao=$action==='gestao';
