@@ -141,3 +141,6 @@ html.login-pendente body{visibility:hidden}
 .notes-badge-preview{display:inline-flex;align-items:center;gap:7px;border-radius:99px;padding:7px 13px;background:linear-gradient(135deg,#e72248,#b51d58);color:white;font-size:11px;font-weight:850;letter-spacing:.15px;box-shadow:0 6px 15px rgba(205,24,68,.18)}
 .notes-badge-hidden-note{font-size:11px;color:#8990a9;font-style:italic}
 @media(max-width:720px){.notes-badge-controls{grid-template-columns:1fr;gap:14px}.notes-badge-check{min-height:46px}}
+
+/* Exclusão de documentos do acervo */
+.pdf-record-row .pdf-delete-btn{border:1px solid #eac5cc;background:#fff1f4;color:#ac2344;border-radius:8px;padding:7px 10px;font-size:11px;font-weight:800;white-space:nowrap;cursor:pointer}.pdf-record-row .pdf-delete-btn:hover{background:#ffe1e8}.pdf-record-row .pdf-delete-btn:disabled{opacity:.55;cursor:not-allowed}
