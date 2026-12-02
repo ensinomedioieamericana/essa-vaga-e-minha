@@ -16,6 +16,39 @@ const views={
 const $=id=>document.getElementById(id);
 const node=(tag,cls,text)=>{let e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
 const S={links:original.map(x=>({...x})),route:'inicio',search:'',filter:'todos'};
+let libraryTutorials=null,libraryLoading=false;
+function libraryUrl(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null}catch(_){return null}}
+function applyLibrary(data){
+ if(data?.version!==1||!Array.isArray(data.items))return false;
+ const items=data.items.filter(x=>x&&typeof x.title==='string'&&x.title.trim()&&typeof x.id==='string'&&libraryUrl(x.url)&&['tutorial','material'].includes(x.group));
+ if(items.length!==data.items.length)return false;
+ libraryTutorials=items.filter(x=>x.group==='tutorial');
+ S.links=[...original.filter(x=>x.category!=='biblioteca').map(x=>({...x})),...items.filter(x=>x.group==='material').map(x=>({...x,category:'biblioteca',url:libraryUrl(x.url)}))];
+ const wrap=document.querySelector('.library-tutorials-links');
+ if(wrap){
+  wrap.replaceChildren();
+  for(const item of libraryTutorials){
+   const a=node('a','library-tutorial-link');a.href=libraryUrl(item.url);a.target='_blank';a.rel='noopener noreferrer';a.setAttribute('aria-label','Assistir ao tutorial '+item.title+' em nova aba');
+   const play=node('span','tutorial-play','▶'),ext=node('span','tutorial-external','↗');play.setAttribute('aria-hidden','true');ext.setAttribute('aria-hidden','true');a.append(play,node('strong','',item.title),ext);wrap.append(a);
+  }
+  const countEl=document.querySelector('.library-tutorials-count');if(countEl)countEl.textContent=libraryTutorials.length+(libraryTutorials.length===1?' vídeo':' vídeos');
+ }
+ return true;
+}
+function tutorialCount(){return libraryTutorials===null?document.querySelectorAll('.library-tutorial-link').length:libraryTutorials.length}
+async function refreshLibrary(){
+ if(libraryLoading)return;
+ libraryLoading=true;
+ try{
+  const r=await fetch('./biblioteca-dados.js?evm_nocache='+Date.now().toString(36),{cache:'no-store'});
+  if(!r.ok)return;
+  const raw=await r.text(),m=raw.match(/window\.EVM_BIBLIOTECA\s*=\s*(\{[\s\S]*\})\s*;\s*$/);
+  if(!m)return;
+  const next=JSON.parse(m[1]);
+  if(JSON.stringify(window.EVM_BIBLIOTECA)===JSON.stringify(next))return;
+  if(applyLibrary(next)){window.EVM_BIBLIOTECA=next;render()}
+ }catch(_){}finally{libraryLoading=false}
+}
 // Filtros de consulta na URL, sem cadastro ou personalizacao individual.
 const restoredParams=new URLSearchParams(location.search);
 const restoredUni=restoredParams.get('nc_uni');
@@ -38,7 +71,7 @@ function syncCutoffLocation(){
 let installPrompt;
 const normal=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const count=n=>`${n} ${n===1?'recurso':'recursos'}`;
-function go(route){route=normalizeRoute(route);if(!ROUTES.includes(route))return;S.route=route;S.filter='todos';S.search='';$('search').value='';$('clear-search').hidden=true;if(location.hash!=='#/'+route)location.hash='/'+route;render();syncCutoffLocation();window.scrollTo({top:0,behavior:'smooth'})}
+function go(route){route=normalizeRoute(route);if(!ROUTES.includes(route))return;S.route=route;S.filter='todos';S.search='';$('search').value='';$('clear-search').hidden=true;if(location.hash!=='#/'+route)location.hash='/'+route;render();if(route==='biblioteca')refreshLibrary();syncCutoffLocation();window.scrollTo({top:0,behavior:'smooth'})}
 function shown(){let a=S.links.slice();if(S.search.trim()){let q=normal(S.search.trim());return a.filter(x=>normal([x.title,x.description,x.tag,cats[x.category]?.[0]].join(' ')).includes(q))}if(S.route!=='inicio')return a.filter(x=>x.category===S.route);if(S.filter!=='todos')return a.filter(x=>x.category===S.filter);return a}
 const PROVA_LOGOS={
  fuvest:{name:'USP',src:'./assets/logo-usp.svg?v=11'},
@@ -274,8 +307,8 @@ function applyGestao(){
  const countEl=$('calendar-count');if(countEl)countEl.textContent=countLabel;
 }
 
-function render(){let cutoff=S.route==='notas',calendar=S.route==='calendario',olympiad=S.route==='olimpiadas';let search=!cutoff&&!calendar&&!olympiad&&!!S.search.trim();let v=search?['RESULTADOS DA BUSCA','Sua pesquisa','Resultados de todas as seções.','Materiais encontrados']:views[S.route];$('hero').hidden=S.route!=='inicio'||search;$('novidades-section').hidden=S.route!=='inicio'||search;$('view-kicker').textContent=v[0];$('view-title').textContent=v[1];$('view-description').textContent=v[2];$('results-title').textContent=v[3];$('quick-actions').hidden=S.route!=='inicio'||search;$('home-showcase').hidden=S.route!=='inicio'||search;$('cutoff-app').hidden=!cutoff;$('calendar-app').hidden=!calendar;$('olympiad-app').hidden=!olympiad;$('results-section').hidden=cutoff||calendar||olympiad;$('search').closest('.finder').hidden=cutoff||calendar||olympiad;$('tips').hidden=S.route!=='inicio'||search;$('category-filter').hidden=S.route!=='inicio'||search;$('library-tutorials').hidden=S.route!=='biblioteca'||search;if(S.route==='inicio'&&!search){renderNovidades();quick();filters();renderHomeDates()}else{pararRotacaoNovidades()}
-if(cutoff){renderCutoffs();const d=getCutoffData();$('total-pill').textContent=d?`${d.carreiras.length} ${N.uni==='USP'?'carreiras':'cursos'}`:'Em preparação';}if(olympiad)window.EVM_OLIMPIADAS_UI?.render();const a=shown();if(calendar)$('total-pill').textContent=$('calendar-count').textContent;else if(!cutoff&&!olympiad)$('total-pill').textContent=count(a.length+(S.route==='biblioteca'&&!search?3:0));$('results-counter').textContent=count(a.length);const grid=$('card-grid');grid.replaceChildren();a.forEach(i=>grid.append(card(i)));$('empty-state').hidden=a.length!==0;
+function render(){let cutoff=S.route==='notas',calendar=S.route==='calendario',olympiad=S.route==='olimpiadas';let search=!cutoff&&!calendar&&!olympiad&&!!S.search.trim();let v=search?['RESULTADOS DA BUSCA','Sua pesquisa','Resultados de todas as seções.','Materiais encontrados']:views[S.route];$('hero').hidden=S.route!=='inicio'||search;$('novidades-section').hidden=S.route!=='inicio'||search;$('view-kicker').textContent=v[0];$('view-title').textContent=v[1];$('view-description').textContent=v[2];$('results-title').textContent=v[3];$('quick-actions').hidden=S.route!=='inicio'||search;$('home-showcase').hidden=S.route!=='inicio'||search;$('cutoff-app').hidden=!cutoff;$('calendar-app').hidden=!calendar;$('olympiad-app').hidden=!olympiad;$('results-section').hidden=cutoff||calendar||olympiad;$('search').closest('.finder').hidden=cutoff||calendar||olympiad;$('tips').hidden=S.route!=='inicio'||search;$('category-filter').hidden=S.route!=='inicio'||search;$('library-tutorials').hidden=S.route!=='biblioteca'||search||tutorialCount()===0;if(S.route==='inicio'&&!search){renderNovidades();quick();filters();renderHomeDates()}else{pararRotacaoNovidades()}
+if(cutoff){renderCutoffs();const d=getCutoffData();$('total-pill').textContent=d?`${d.carreiras.length} ${N.uni==='USP'?'carreiras':'cursos'}`:'Em preparação';}if(olympiad)window.EVM_OLIMPIADAS_UI?.render();const a=shown();if(calendar)$('total-pill').textContent=$('calendar-count').textContent;else if(!cutoff&&!olympiad)$('total-pill').textContent=count(a.length+(S.route==='biblioteca'&&!search?tutorialCount():0));$('results-counter').textContent=count(a.length);const grid=$('card-grid');grid.replaceChildren();a.forEach(i=>grid.append(card(i)));$('empty-state').hidden=a.length!==0||(S.route==='biblioteca'&&!search&&tutorialCount()>0);
 $('empty-state').querySelector('h3').textContent='Nenhum material encontrado';$('empty-state').querySelector('p').textContent='Experimente outra busca ou escolha uma seção diferente.';
 document.querySelectorAll('[data-route]').forEach(b=>{const yes=b.dataset.route===S.route&&!search;b.classList.toggle('active',yes);if(yes)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
 }
@@ -370,7 +403,7 @@ function initCalendar(){
   if(S.route==='calendario')$('total-pill').textContent=label;
  }));
 }
-function init(){applyGestao();iniciarControlesNovidades();window.EVM_OLIMPIADAS_UI?.init();S.route=(()=>{const r=normalizeRoute(location.hash.replace(/^#\/?/,''));return ROUTES.includes(r)?r:'inicio'})();if(['#/agenda','#agenda','#/recursos','#recursos','#/favoritos','#favoritos'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search+'#/'+S.route);$('cutoff-search').value=N.query;$('cutoff-full').checked=N.onlyFull;render();$('cutoff-sort').value=N.sort;if(!$('cutoff-sort').value){N.sort='az';$('cutoff-sort').value='az'}initCutoffs();initCalendar();document.addEventListener('click',e=>{const route=e.target.closest('[data-route],[data-jump]');if(route){
+function init(){applyLibrary(window.EVM_BIBLIOTECA);applyGestao();iniciarControlesNovidades();window.EVM_OLIMPIADAS_UI?.init();S.route=(()=>{const r=normalizeRoute(location.hash.replace(/^#\/?/,''));return ROUTES.includes(r)?r:'inicio'})();if(['#/agenda','#agenda','#/recursos','#recursos','#/favoritos','#favoritos'].includes(location.hash))history.replaceState(null,'',location.pathname+location.search+'#/'+S.route);$('cutoff-search').value=N.query;$('cutoff-full').checked=N.onlyFull;render();$('cutoff-sort').value=N.sort;if(!$('cutoff-sort').value){N.sort='az';$('cutoff-sort').value='az'}initCutoffs();initCalendar();document.addEventListener('click',e=>{const route=e.target.closest('[data-route],[data-jump]');if(route){
   if(route.dataset.jump)close('more-dialog');
   const focus=route.dataset.cutoffFocus;
   if(focus&&['USP','UNESP','UNICAMP'].includes(focus)){
@@ -384,7 +417,7 @@ $('search').addEventListener('input',e=>{S.search=e.target.value;$('clear-search
 $('more-open').addEventListener('click',()=>open('more-dialog'));$('install-open').addEventListener('click',()=>open('install-dialog'));
 $('native-install').addEventListener('click',async()=>{if(!installPrompt)return;installPrompt.prompt();await installPrompt.userChoice;installPrompt=null;$('native-install').hidden=true});window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;$('native-install').hidden=false});window.addEventListener('hashchange',()=>{const raw=location.hash.replace(/^#\/?/,'');const r=normalizeRoute(raw);if(raw!==r)history.replaceState(null,'',location.pathname+location.search+'#/'+r);if(ROUTES.includes(r)&&r!==S.route){S.route=r;S.search='';S.filter='todos';$('search').value='';render()}});
 window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('search').focus()}});
-if('serviceWorker'in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js?v=51').catch(()=>{});
+if('serviceWorker'in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js?v=52').catch(()=>{});
 }
-init();
+init();refreshLibrary();document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshLibrary()});window.addEventListener('pageshow',event=>{if(event.persisted)refreshLibrary()});
 })();
