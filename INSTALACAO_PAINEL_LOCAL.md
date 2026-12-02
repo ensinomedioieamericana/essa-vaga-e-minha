@@ -95,7 +95,7 @@ Depois de atualizar, recarregue o Painel com `Ctrl+Shift+R`. Se persistir, no Ch
 ## Testes antes de liberar
 
 - Edite um aviso ou selo de Notas de Corte e clique Salvar e publicar: confirme que gestao-dados.js foi alterado no próprio servidor e a mudança aparece em outro dispositivo.
-- Altere a senha coletiva no Painel e abra o aplicativo: a senha nova deve ser pedida aos alunos; mantenha a revalidação de 30 minutos.
+- Altere a senha coletiva no Painel e abra o aplicativo: a senha nova deve ser pedida aos alunos; confira a revalidação ao retornar ao aplicativo (a expiração de 30 minutos foi removida na revisão de 02/12/2026).
 - Crie uma pasta e envie um PDF pequeno: confira que a pasta/PDF estão em acervo/ e o catálogo acervo-dados.js reconhece o material.
 - Tente gravar pela API sem login: deve retornar HTTP 401. Tente POST sem CSRF: deve retornar 403.
 - Inspecione as requisições do Painel: não devem usar api.github.com.
@@ -193,3 +193,30 @@ Não sobrescrever `acervo-dados.js`, `gestao-dados.js`, `acesso-alunos.json`, `a
 6. Não há lixeira permanente nem desfazer no Painel. Manter backups. A retirada do catálogo não apaga cópias já baixadas pelos alunos; a atualização do PWA impede servir PDFs removidos a partir de seu cache após a nova versão ser ativada.
 
 Validação local: a lógica de exclusão foi exercitada com arquivos fictícios e catálogo simulado (PDF manual, cadastrado, fragmentado, rollback e rejeição de caminhos indevidos). Ainda é necessário testar autenticação, permissões reais, atualização do PWA e fluxo completo na hospedagem do Instituto.
+
+
+## Sessão dos estudantes e botão Sair — 02/12/2026 (revisão mais recente)
+
+A sessão coletiva deixa de expirar após 30 minutos. O acesso permanece salvo no navegador/PWA até o aluno clicar em **Sair**, a senha coletiva mudar ou os dados locais do navegador serem removidos. O aplicativo confere a senha vigente ao abrir, retornar à aba e aproximadamente a cada cinco minutos enquanto ativo e conectado. Falhas temporárias de rede não apagam o acesso salvo; se ainda não houver confirmação nesta abertura, é mostrada uma tela para tentar novamente.
+
+O botão Sair está no menu lateral do site, em **Mais** no celular/PWA e no Banco de Provas. Limpa exclusivamente a sessão dos estudantes e o retorno de rolagem, volta à tela de senha, e propaga a saída às outras abas que compartilham o mesmo armazenamento. Após login voluntário, o aluno volta ao início; após troca institucional de senha, preserva o destino anterior.
+
+### Arquivos para atualizar por FTP
+Se a revisão anterior de exclusão de PDFs já foi instalada, atualizar somente estes 12 arquivos de interface e PWA:
+- `app-gate.js`
+- `index.html`, `styles.css`
+- `acervo.html`, `acervo.css`
+- `alunos-login.html`, `alunos-login.js`
+- `sw.js`, `app.js`
+- `painel-api.js`, `painel.html`, `painel-login.html`
+
+Se a revisão de exclusão ainda não foi implantada, incluir também `api/index.php`, `painel-acervo.js` e `painel.css`, conforme a seção anterior. O cache PWA passa à versão 50. Não substituir arquivos de dados, senhas, configuração privada ou PDFs. Nenhuma mudança no login administrativo ou na API é necessária para a função Sair dos estudantes.
+
+### Testes
+1. Abrir o site e o PWA, entrar com a senha atual e verificar que a sessão continua após 30 minutos e após fechar/reabrir o aplicativo.
+2. Usar Sair no menu e no Banco de Provas. Confirmar a tela de senha, inclusive ao tentar voltar pelo navegador ou abrir outra aba do mesmo perfil.
+3. Alterar a senha coletiva pelo Painel em horário de teste autorizado, verificar a solicitação da nova senha e restaurar a senha de produção se necessário.
+4. Simular uma interrupção de rede e verificar a recuperação sem apagar a sessão salva.
+5. Conferir a funcionalidade de upload, exclusão e login administrativo da revisão anterior.
+
+A lógica do novo controle de acesso foi testada com simulação de navegador (sessão antiga, logout, troca de senha, outras abas, falhas e recuperação da rede). Testes reais de interface, instalação e atualização do PWA ainda devem ser feitos na hospedagem. A sessão coletiva continua sendo um controle visual no navegador, não autenticação de arquivos públicos no servidor. O login do Painel permanece independente.
