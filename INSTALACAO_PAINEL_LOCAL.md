@@ -220,3 +220,13 @@ Se a revisão de exclusão ainda não foi implantada, incluir também `api/index
 5. Conferir a funcionalidade de upload, exclusão e login administrativo da revisão anterior.
 
 A lógica do novo controle de acesso foi testada com simulação de navegador (sessão antiga, logout, troca de senha, outras abas, falhas e recuperação da rede). Testes reais de interface, instalação e atualização do PWA ainda devem ser feitos na hospedagem. A sessão coletiva continua sendo um controle visual no navegador, não autenticação de arquivos públicos no servidor. O login do Painel permanece independente.
+
+## Confirmação da exclusão e alinhamento dos documentos — 02/12/2026 (revisão mais recente)
+
+Se a versão anterior já estiver instalada, atualizar somente `api/index.php`, `painel-acervo.js`, `painel.css` e `painel.html`. Fazer backup; preservar os arquivos de dados, PDFs e configuração privada. Não é necessário atualizar o PWA dos alunos novamente para esta correção.
+
+A exclusão já era efetivada, mas o Painel podia informar falha de conferência por receber HTML HTTP 403 em uma requisição posterior. O novo fluxo usa a resposta autenticada da exclusão, que retorna também o hash atualizado do catálogo. O Painel remove o item da lista somente após confirmação da API, conserva os outros documentos detectados manualmente e permite a próxima operação sem chamadas redundantes ao catálogo público. Falhas reais de exclusão e avisos de limpeza de temporários continuam aparecendo. Não houve alteração de permissões, autenticação ou regras do firewall.
+
+Se o HTTP 403 continuar ao abrir o Banco de Provas ou atualizar o catálogo, o Felipe deve identificar a requisição bloqueada em Rede/Network e consultar os logs da hospedagem (sem compartilhar cookies/tokens). A causa do 403 na hospedagem não foi comprovada; esta revisão elimina a dependência dessa conferência adicional após uma exclusão confirmada, não desativa proteção do servidor.
+
+Os links Ver arquivo e os botões Excluir passaram a ocupar colunas fixas, com layout adaptado para telas estreitas. Após enviar os quatro arquivos, recarregar com Ctrl+Shift+R. Testar exclusão de dois PDFs descartáveis consecutivamente e conferir a ausência no Banco de Provas em outra aba; testar também envio de PDF e senha como regressão. Validar visualmente a lista com títulos longos e arquivos pendentes/manual.
