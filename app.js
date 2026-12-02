@@ -23,7 +23,9 @@ function applyLibrary(data){
  const items=data.items.filter(x=>x&&typeof x.title==='string'&&x.title.trim()&&typeof x.id==='string'&&libraryUrl(x.url)&&['tutorial','material'].includes(x.group));
  if(items.length!==data.items.length)return false;
  libraryTutorials=items.filter(x=>x.group==='tutorial');
- S.links=[...original.filter(x=>x.category!=='biblioteca').map(x=>({...x})),...items.filter(x=>x.group==='material').map(x=>({...x,category:'biblioteca',url:libraryUrl(x.url)}))];
+ const materials=items.filter(x=>x.group==='material').map(x=>({...x,category:'biblioteca',url:libraryUrl(x.url)}));
+ let nextMaterial=0;
+ S.links=original.flatMap(x=>x.category==='biblioteca'?(nextMaterial<materials.length?[materials[nextMaterial++]]:[]):[{...x}]).concat(materials.slice(nextMaterial));
  const wrap=document.querySelector('.library-tutorials-links');
  if(wrap){
   wrap.replaceChildren();
