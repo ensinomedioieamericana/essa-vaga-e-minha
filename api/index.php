@@ -519,7 +519,7 @@ if($action==='administradores'){
         reject(400,'Informe um usuário válido e a senha da sua conta atual.');
     $newPassword=$body['new_password']??null;
     // PHP 7.4 usa bcrypt: não permitir truncamento silencioso após 72 bytes.
-    if($op!=='delete'&&(!is_string($newPassword)||strlen($newPassword)<12||
+    if($op!=='delete'&&(!is_string($newPassword)||preg_match('/\A.{12,}\z/us',$newPassword)!==1||
        strlen($newPassword)>72||strpos($newPassword,"\0")!==false||trim($newPassword)===''))
         reject(400,'A nova senha deve ter pelo menos 12 caracteres (máximo de 72 bytes).');
     $result=withLock(function()use($op,$name,$currentPassword,$newPassword,$admin):array{
@@ -527,11 +527,18 @@ if($action==='administradores'){
         if(!adminSessionValid($fresh))reject(401,'Sua sessão mudou. Entre novamente no Painel.');
         $users=$fresh['users'];
         $ip=(string)($_SERVER['REMOTE_ADDR']??'unknown').'|admin-reauth|'.$admin;
+        // Limite também na sessão, mesmo se o diretório temporário do PHP estiver indisponível.
+        $attempts=$_SESSION['evm_admin_reauth_attempts']??[];
+        $attempts=is_array($attempts)?array_values(array_filter($attempts,fn($t)=>is_int($t)&&$t>time()-900)):[];
+        if(count($attempts)>=6)reject(429,'Muitas tentativas de confirmação. Aguarde 15 minutos.');
         rateLimit($ip,true);
         if(!password_verify($currentPassword,$users[$admin])){
+            $attempts[]=time();
+            $_SESSION['evm_admin_reauth_attempts']=$attempts;
             rateLimit($ip,false);
             reject(403,'A senha da sua conta administrativa está incorreta.');
         }
+        unset($_SESSION['evm_admin_reauth_attempts']);
         clearRateLimit($ip);
         if($op==='add'){
             foreach(array_keys($users) as $existing)
