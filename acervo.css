@@ -68,3 +68,6 @@ footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-s
  .acervo-bottom-nav .active{color:#303493}
  .acervo-bottom-nav a:focus-visible,.acervo-bottom-nav button:focus-visible{outline:2px solid #5266c2;outline-offset:-2px;border-radius:6px}
 }
+
+/* Sair do acesso coletivo */
+.acervo-header-logout,.acervo-more-links .student-logout{font:inherit;font-size:12px;font-weight:850;color:#ad2441;background:#fff1f4;border:1px solid #f0d1d8;border-radius:10px;padding:10px 14px;cursor:pointer;white-space:nowrap}.acervo-more-links .student-logout{font-size:13px;text-align:left;padding:14px 15px}.student-logout:hover{background:#ffe3e9}html[data-acesso-coletivo=desativado] [data-student-logout]{display:none}@media(max-width:640px){.acervo-header-logout{font-size:10px;padding:8px}}
