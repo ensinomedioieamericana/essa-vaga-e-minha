@@ -420,3 +420,13 @@ main{max-width:1460px}
  .olympiad-mobile-body{padding-left:12px;padding-right:12px}
 }
 @media(prefers-reduced-motion:reduce){.olympiad-mobile-chevron{transition:none}}
+
+/* Sessão dos estudantes: ação sempre acessível no cabeçalho. */
+.topbar{position:sticky;top:0;z-index:90;background:#fff;overflow:visible}
+.topbar-right{flex:0 0 auto}.topbar-left{min-width:0}
+.topbar .header-logout{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:0 0 auto;min-height:42px;padding:9px 14px;border:1px solid #f0d1d8;border-radius:10px;background:#fff1f4;color:#ad2441;font-size:13px;font-weight:800;white-space:nowrap;cursor:pointer;line-height:1.15}
+.topbar .header-logout:hover{background:#ffe3e9}.header-logout svg{flex:none}
+html[data-acesso-coletivo=desativado] .header-logout{display:none}
+html{scroll-padding-top:96px}
+@media(max-width:760px){.topbar{height:auto;min-height:69px;max-height:none;padding-top:env(safe-area-inset-top,0px);overflow:visible;gap:8px}.topbar .mobile-brand{max-width:none;flex:1 1 0;min-width:0}.topbar .mobile-iea{max-width:100%;min-width:0}.topbar .topbar-right{flex:0 0 auto;gap:6px}.topbar .header-logout{min-width:68px;min-height:44px;padding:8px 10px;font-size:12px;gap:5px}html{scroll-padding-top:calc(77px + env(safe-area-inset-top,0px))}}
+@media(display-mode:standalone){.topbar #install-open{display:none}}
