@@ -4,7 +4,27 @@
 const $=id=>document.getElementById(id);
 const clone=x=>JSON.parse(JSON.stringify(x));
 const DRAFT_KEY='evm-gestao-rascunho-v1';
-let base=clone(window.EVM_GESTAO||{});
+// Versões anteriores do PHP convertiam mapas JSON vazios em listas [].
+function normalizeManagement(data){
+ const d=clone(data);
+ const map=value=>Array.isArray(value)&&value.length===0?{}:value;
+ for(const key of ['notes','cutoffBadges'])if(d[key]!==undefined)d[key]=map(d[key]);
+ if(d.notes&&typeof d.notes==='object'&&!Array.isArray(d.notes)){
+  for(const n of Object.values(d.notes)){
+   if(!n||typeof n!=='object')continue;
+   for(const key of ['denominador','fontes'])if(n[key]!==undefined)n[key]=map(n[key]);
+   for(const course of n.carreiras||[])if(course.notas!==undefined)course.notas=map(course.notas);
+  }
+ }
+ return d;
+}
+function canonical(value){
+ if(Array.isArray(value))return value.map(canonical);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));
+ return value;
+}
+const sameManagement=(a,b)=>JSON.stringify(canonical(normalizeManagement(a)))===JSON.stringify(canonical(normalizeManagement(b)));
+let base=normalizeManagement(window.EVM_GESTAO||{});
 const sourceNotes={USP:window.USP_NOTAS,UNESP:window.UNESP_NOTAS,UNICAMP:window.UNICAMP_NOTAS};
 const institutions=['unicamp','usp','enem','unesp'];
 const names={unicamp:'UNICAMP',usp:'USP',enem:'ENEM',unesp:'UNESP'};
@@ -12,10 +32,10 @@ const routes=['notas','calendario','olimpiadas','provas','biblioteca','inicio'];
 const normalize=text=>String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 let state=clone(base),calendarUni='unicamp',noteUni='UNICAMP',noteYear=null,notesSearch='';
 let draftFound=false;
-try{const saved=JSON.parse(localStorage.getItem(DRAFT_KEY));if(saved&&saved.version===1){state=saved;draftFound=true}}catch{}
+try{const saved=JSON.parse(localStorage.getItem(DRAFT_KEY));if(saved&&saved.version===1){state=normalizeManagement(saved);draftFound=true}}catch{}
 if(!Array.isArray(state.olympiads))state.olympiads=clone(base.olympiads||[]);
 if(!Number.isInteger(state.olympiadYear))state.olympiadYear=base.olympiadYear||2027;
-if(!state.calendar||!Array.isArray(state.events)||!Array.isArray(state.notices)||!state.notes){
+if(!state.calendar||!Array.isArray(state.events)||!Array.isArray(state.notices)||!state.notes||Array.isArray(state.notes)){
  alert('Os dados de gestão ainda não estão disponíveis. Recarregue esta página.');return;
 }
 // Atualizacoes de rascunhos antigos: aproveitar os selos publicados.
@@ -498,7 +518,7 @@ let publishedHash=null;
 let publishedMismatch=false;
 async function verifyServerData(){
  const remote=await EVM_LOCAL.request('gestao');
- if(JSON.stringify(remote.data)!==JSON.stringify(base)){
+ if(!remote?.data||!sameManagement(remote.data,base)){
   publishedMismatch=true;
   status('O arquivo no servidor está diferente do conteúdo carregado. Atualize esta página antes de editar ou publicar.',true);
  }else{
@@ -510,7 +530,7 @@ verifyServerData().catch(error=>status('Não foi possível consultar a API local
 $('publish-direct').addEventListener('click',async()=>{
  const error=validate();
  if(error){status('Não foi possível publicar: '+error,true);return}
- if(JSON.stringify(state)===JSON.stringify(base)){status('Não há alterações novas para publicar.');return}
+ if(sameManagement(state,base)){status('Não há alterações novas para publicar.');return}
  if(publishedMismatch){status('O conteúdo foi alterado no servidor. Recarregue a página antes de publicar.',true);return}
  if(!publishedHash){status('A API local não está configurada ou ainda não respondeu. Consulte o Felipe.',true);return}
  const btn=$('publish-direct');btn.disabled=true;btn.textContent='Salvando no servidor…';
