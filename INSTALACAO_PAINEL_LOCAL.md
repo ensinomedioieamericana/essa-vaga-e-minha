@@ -230,3 +230,24 @@ A exclusão já era efetivada, mas o Painel podia informar falha de conferência
 Se o HTTP 403 continuar ao abrir o Banco de Provas ou atualizar o catálogo, o Felipe deve identificar a requisição bloqueada em Rede/Network e consultar os logs da hospedagem (sem compartilhar cookies/tokens). A causa do 403 na hospedagem não foi comprovada; esta revisão elimina a dependência dessa conferência adicional após uma exclusão confirmada, não desativa proteção do servidor.
 
 Os links Ver arquivo e os botões Excluir passaram a ocupar colunas fixas, com layout adaptado para telas estreitas. Após enviar os quatro arquivos, recarregar com Ctrl+Shift+R. Testar exclusão de dois PDFs descartáveis consecutivamente e conferir a ausência no Banco de Provas em outra aba; testar também envio de PDF e senha como regressão. Validar visualmente a lista com títulos longos e arquivos pendentes/manual.
+
+
+## Botão Sair fixo no topo dos estudantes — 02/12/2026 (revisão mais recente)
+
+O botão Sair foi retirado do menu lateral e do menu Mais. Agora aparece no canto superior direito do cabeçalho da página principal e do Banco de Provas. O cabeçalho permanece visível durante a rolagem (position: sticky), inclusive nas seções Calendário, Olimpíadas, Notas de corte e Biblioteca. No celular, a largura do logotipo se adapta ao espaço disponível, o botão mantém texto Sair e área de toque de pelo menos 44px; no modo instalado, o botão Instalar app fica oculto. No Banco de Provas, o botão Voltar ao aplicativo torna-se compacto no celular.
+
+### Atualização FTP
+Se as revisões anteriores já estiverem instaladas, enviar os seguintes dez arquivos:
+- `index.html`, `premium.css`, `app.js`
+- `acervo.html`, `acervo.css`, `acervo.js`
+- `sw.js`
+- `painel-api.js`, `painel.html`, `painel-login.html`
+
+Se a revisão da sessão persistente ainda não tiver sido instalada, incluir `app-gate.js`, `styles.css`, `alunos-login.html` e `alunos-login.js`, conforme as instruções anteriores. Se faltar a revisão de exclusão/alinhamento, enviar também os arquivos de código daquela revisão. Não sobrescrever arquivos de dados, PDFs, senha coletiva ou configuração privada.
+
+O PWA passa à versão 51; a página independente do Banco de Provas também registra essa versão. Após enviar todos os arquivos, abrir o site, recarregar (Ctrl+Shift+R no computador), fechar e reabrir o aplicativo instalado com internet. Se a versão antiga persistir, conferir o Service Worker ativo e as versões de CSS/JS carregadas; limpar cache apenas se necessário (evitar apagar o armazenamento local, o que encerraria a sessão).
+
+### Conferência
+Testar em navegador e PWA instalado: conferir o botão no topo ao navegar entre todas as seções e ao rolar a página, inclusive no Banco de Provas; clicar em Sair e confirmar retorno à tela de senha e solicitação de senha no próximo acesso. Confirmar que a alteração institucional de senha e o login administrativo permanecem independentes. Se o acesso coletivo estiver desativado, o botão não é exibido.
+
+Validação no repositório: um único botão de saída dentro de cada cabeçalho, estilos responsivos, delegação de logout existente e sintaxe JavaScript conferidos. A aparência e o funcionamento no PWA real dependem da instalação e de teste no celular. Não foi comprovada a causa do botão ausente no PWA anterior.
