@@ -288,6 +288,34 @@ function publicPdfName(string $name): bool {
         preg_match('/\.pdf$/iD',$name)===1 && strpos($name,'..')===false &&
         !preg_match('/[\x00-\x1f\x7f?#%\\\\]/',$name);
 }
+
+// Resolve somente documentos de um vestibular/ano, sem seguir links simbólicos.
+// A pasta pode não existir (cadastro antigo), mas jamais é criada na exclusão.
+function deletionPdfPath(string $root,string $id,string $year,string $relative,bool $part=false): string {
+    $prefix='acervo/'.$id.'/'.$year.'/';
+    if(!preg_match('/^[a-z0-9-]+$/D',$id)||strpos($relative,$prefix)!==0||strlen($relative)>1024)
+        throw new UploadValidationError(400,'Caminho de documento não autorizado.');
+    $segments=explode('/',substr($relative,strlen($prefix)));
+    $name=array_pop($segments);
+    if(count($segments)>4)throw new UploadValidationError(400,'Pasta de documento inválida.');
+    foreach($segments as $segment)
+        if(!preg_match('/^[a-z0-9-]+$/D',$segment))
+            throw new UploadValidationError(400,'Pasta de documento inválida.');
+    $pdfName=$part?preg_replace('/\.part\d{2,3}$/D','',$name):$name;
+    if(($part&&$pdfName===$name)||!publicPdfName($pdfName))
+        throw new UploadValidationError(400,'Somente PDFs e suas partes cadastradas podem ser excluídos.');
+    $path=$root;
+    foreach(explode('/',$relative) as $segment){
+        $path.='/'.$segment;
+        if(is_link($path))throw new UploadValidationError(400,'Links simbólicos não podem ser excluídos pelo Painel.');
+        if($path!==$root.'/'.$relative&&file_exists($path)&&!is_dir($path))
+            throw new UploadValidationError(400,'Caminho de documento inválido.');
+    }
+    if(file_exists($path)&&!is_file($path))
+        throw new UploadValidationError(400,'O destino não é um arquivo PDF.');
+    return $path;
+}
+
 function publicPdfReady(string $path): bool {
     if(is_link($path)||!is_file($path)||!is_readable($path))return false;
     $handle=@fopen($path,'rb');
@@ -550,6 +578,93 @@ if($action==='diagnostico-acervo'){
         'post_max_size'=>ini_get('post_max_size')
     ]]);
 }
+if($action==='excluir-pdf'){
+    requireMethod('POST');
+    $body=readJson(8192);
+    $id=(string)($body['institution']??'');
+    $year=normalizeYear($body['year']??'');
+    $file=$body['file']??null;
+    if(!is_string($file)||($body['confirm']??false)!==true)
+        reject(400,'Confirme a exclusão de um único PDF.');
+    $catalogPath=$root.'/acervo-dados.js';
+    $result=withLock(function()use($root,$catalogPath,$id,$year,$file,$body):array{
+        [$source,$catalog]=sourceFile($catalogPath,'EVM_ACERVO');
+        expectedHash($source,$body);
+        $inst=institution($catalog,$id);
+        $main=deletionPdfPath($root,$id,$year,$file);
+        $targets=[$file=>$main];
+        $registered=false;
+        foreach($inst['years'][$year]??[] as $doc){
+            if(($doc['file']??'')!==$file)continue;
+            $registered=true;
+            foreach($doc['parts']??[] as $part){
+                if(!is_string($part)||!preg_match('/^'.preg_quote($file,'/').'\.part\d{2,3}$/D',$part))
+                    throw new UploadValidationError(409,'Partes do PDF incompatíveis. Solicite revisão do catálogo.');
+                $targets[$part]=deletionPdfPath($root,$id,$year,$part,true);
+            }
+        }
+        if(!$registered&&!is_file($main))
+            throw new UploadValidationError(404,'O PDF já não está no servidor. Atualize a lista.');
+        // Não remover partes ou arquivos referenciados por outro cadastro.
+        foreach($catalog['institutions'] as $other){
+            foreach($other['years']??[] as $otherYear=>$rows){
+                foreach($rows as $row){
+                    if(($other['id']??'')===$id&&(string)$otherYear===$year&&($row['file']??'')===$file)continue;
+                    $refs=array_merge([$row['file']??null],is_array($row['parts']??null)?$row['parts']:[]);
+                    foreach($refs as $ref)
+                        if(is_string($ref)&&isset($targets[$ref]))
+                            throw new UploadValidationError(409,'Este arquivo é usado por outro cadastro. Solicite revisão do catálogo.');
+                }
+            }
+        }
+        if($registered){
+            foreach($catalog['institutions'] as &$entry){
+                if(($entry['id']??'')!==$id)continue;
+                $entry['years'][$year]=array_values(array_filter($entry['years'][$year]??[],fn($doc)=>($doc['file']??'')!==$file));
+                break;
+            }
+            unset($entry);
+        }
+        // Primeiro tirar os arquivos dos nomes públicos, usando a mesma proteção
+        // dos temporários de upload. Se o catálogo falhar, restaurar os nomes.
+        $staged=[];
+        try{
+            foreach($targets as $relative=>$physical){
+                clearstatcache(true,$physical);
+                if(!is_file($physical))continue;
+                $folder=dirname($physical);
+                if(!is_writable($folder))
+                    throw new UploadValidationError(403,'O PHP não tem permissão de exclusão na pasta de '.basename($physical).'. Peça ao Felipe para verificar grupo e ACL.');
+                $temp=$folder.'/.evm-upload-'.bin2hex(random_bytes(16)).'.tmp';
+                if(!@rename($physical,$temp))
+                    throw new UploadValidationError(403,'Não foi possível remover '.basename($physical).'. Verifique as permissões da pasta na hospedagem.');
+                $staged[$physical]=$temp;
+            }
+            if($registered)atomicWrite($catalogPath,renderSource('EVM_ACERVO',$catalog));
+        }catch(Throwable $error){
+            $restored=true;
+            foreach(array_reverse($staged,true) as $physical=>$temp){
+                if(file_exists($physical)||!@rename($temp,$physical)){
+                    $restored=false;
+                    error_log('EVM exclusão: restaurar '.$temp.' para '.$physical);
+                }
+            }
+            if(!$restored)throw new UploadValidationError(500,'A exclusão falhou e um arquivo temporário precisa ser restaurado pelo suporte. Não repita a operação.');
+            throw $error;
+        }
+        $cleanup=true;
+        foreach($staged as $temp){
+            if(!@unlink($temp)){
+                $cleanup=false;
+                error_log('EVM exclusão: remover temporário '.$temp);
+            }
+        }
+        return ['cleanup'=>$cleanup,'data'=>$catalog];
+    });
+    respond(200,['ok'=>true,'data'=>$result['data'],'cleanup'=>$result['cleanup'],
+        'message'=>$result['cleanup']?'PDF removido do acervo e do catálogo.':'PDF retirado do Banco de Provas, mas a hospedagem não apagou um temporário. Peça ao Felipe para conferir os logs PHP.']);
+}
+
 if($action==='pasta'){
     requireMethod('POST');
     $body=readJson(8192);
